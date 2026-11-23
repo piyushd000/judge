@@ -221,12 +221,14 @@ export const App: React.FC = () => {
     currentSession?.executions.some((e) => e.status === 'completed')
   );
 
+  const displayPrompt = currentSession?.prompt || prompt.trim();
+
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans select-none">
       {/* Top Minimal Bar */}
-      <header className="h-10 px-3 flex items-center justify-between border-b border-zinc-800/60 z-20 bg-[#090b10]">
+      <header className="h-11 px-4 flex items-center justify-between border-b border-zinc-800/60 z-20 bg-[#090b10]">
         {/* Left: Hamburger Drawer Trigger */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setIsDrawerOpen(true)}
             className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
@@ -240,20 +242,29 @@ export const App: React.FC = () => {
           </span>
         </div>
 
-        {/* Center: Active Task Prompt Display */}
-        {currentSession ? (
-          <div className="flex items-center space-x-2 px-3 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 max-w-lg truncate text-[11px] font-mono text-zinc-300">
-            <span className="text-zinc-500 font-semibold uppercase text-[10px]">Prompt:</span>
-            <span className="truncate">{currentSession.prompt}</span>
-          </div>
-        ) : (
-          <div className="text-[11px] text-zinc-600 font-mono">
-            One task • 3 Models • Parallel evaluation
-          </div>
-        )}
+        {/* Center: Top Prompt Display (Replaces 'One task...' when prompt is entered) */}
+        <div className="flex-1 max-w-2xl mx-4 flex items-center justify-center overflow-hidden">
+          {displayPrompt ? (
+            <div 
+              className="flex items-center space-x-2 px-3 py-1 rounded-md bg-[#12151f] border border-zinc-800/80 text-xs font-mono text-zinc-200 truncate max-w-full shadow-xs"
+              title={displayPrompt}
+            >
+              <span className="text-indigo-400 font-semibold uppercase text-[10px] tracking-wider shrink-0">
+                Prompt:
+              </span>
+              <span className="truncate">
+                {displayPrompt}
+              </span>
+            </div>
+          ) : (
+            <div className="text-xs text-zinc-600 font-mono tracking-wide">
+              One task • 3 Models • Parallel evaluation
+            </div>
+          )}
+        </div>
 
         {/* Right: Benchmark & Quick Compare */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setShowBenchmark(true)}
             className="flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-mono font-semibold transition shadow-sm"
@@ -275,8 +286,11 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Visual Gap separating the Top Prompt from the 3 LLM Models */}
+      <div className="h-3 w-full bg-[#08090d] shrink-0 border-b border-zinc-800/40" />
+
       {/* Main Center Area: Divided into 3 columns by two vertical lines */}
-      <main className="flex-1 w-full h-[calc(100vh-40px)] relative overflow-hidden">
+      <main className="flex-1 w-full relative overflow-hidden flex flex-col">
         <ExecutionColumns
           targets={selectedModels}
           executions={currentSession?.executions || []}

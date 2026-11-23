@@ -24,7 +24,7 @@ export const ExecutionColumns: React.FC<ExecutionColumnsProps> = ({
   onRetry,
 }) => {
   return (
-    <div className="flex-1 w-full h-full flex divide-x divide-zinc-800/80 overflow-hidden bg-transparent">
+    <div className="flex-1 w-full h-full flex divide-x divide-zinc-800/80 border-t border-zinc-800/60 overflow-hidden bg-transparent">
       {targets.map((target, idx) => {
         const exec = executions.find((e) => e.column_index === idx);
         return (
