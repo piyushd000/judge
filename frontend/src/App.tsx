@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PanelLeft, BarChart3 } from 'lucide-react';
+import { PanelLeft, BarChart3, Zap } from 'lucide-react';
 import { SidebarDrawer } from './components/nav/SidebarDrawer';
 import { PromptComposer } from './components/composer/PromptComposer';
 import { ExecutionColumns } from './components/columns/ExecutionColumns';
 import { ColumnInspector } from './components/inspector/ColumnInspector';
 import { ComparisonModal } from './components/comparison/ComparisonModal';
+import { BenchmarkModal } from './components/benchmark/BenchmarkModal';
 import { Session, ModelTarget, ExecutionMode, ProviderStatus, SSEEvent } from './types';
 import { api } from './services/api';
 
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
+  const [showBenchmark, setShowBenchmark] = useState<boolean>(false);
 
   const eventSourceRef = useRef<EventSource | null>(null);
 
@@ -250,12 +252,21 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Right: Quick Compare Button if session is complete */}
+        {/* Right: Benchmark & Quick Compare */}
         <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setShowBenchmark(true)}
+            className="flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-mono font-semibold transition shadow-sm"
+            title="Run standardized one-click AI benchmark protocol"
+          >
+            <Zap className="w-3 h-3 fill-current" />
+            <span>Benchmark</span>
+          </button>
+
           {hasCompleted && (
             <button
               onClick={() => setShowComparison(true)}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-medium border border-indigo-500/40 transition"
+              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-mono font-medium border border-zinc-700 transition"
             >
               <BarChart3 className="w-3.5 h-3.5" />
               <span>Compare</span>
@@ -300,6 +311,10 @@ export const App: React.FC = () => {
         onNewSession={handleNewSession}
         onSelectSession={handleSelectHistorySession}
         onOpenComparison={() => setShowComparison(true)}
+        onOpenBenchmark={() => {
+          setIsDrawerOpen(false);
+          setShowBenchmark(true);
+        }}
         hasCompletedSession={hasCompleted}
         providers={providers}
         onRefreshProviders={loadProviders}
@@ -322,6 +337,13 @@ export const App: React.FC = () => {
           onClose={() => setShowComparison(false)}
         />
       )}
+
+      {/* One-Click Benchmark Modal */}
+      <BenchmarkModal
+        isOpen={showBenchmark}
+        onClose={() => setShowBenchmark(false)}
+        models={selectedModels}
+      />
     </div>
   );
 };

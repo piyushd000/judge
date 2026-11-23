@@ -7,6 +7,7 @@ from judge.api.providers import router as providers_router
 from judge.api.history import router as history_router
 from judge.api.evaluation import router as evaluation_router
 from judge.api.attachments import router as attachments_router
+from judge.api.benchmark import router as benchmark_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -34,6 +35,7 @@ app.include_router(providers_router)
 app.include_router(history_router)
 app.include_router(evaluation_router)
 app.include_router(attachments_router)
+app.include_router(benchmark_router)
 
 @app.get("/api/health")
 async def health_check():

@@ -15,7 +15,7 @@ mkdir -p data/sessions data/attachments
 
 # Start backend in background
 echo "Starting FastAPI backend on http://127.0.0.1:8000..."
-PYTHONPATH=backend python -m uvicorn judge.main:app --host 0.0.0.0 --port 8000 &
+PYTHONPATH=backend python -m uvicorn judge.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/judge &
 BACKEND_PID=$!
 
 cleanup() {

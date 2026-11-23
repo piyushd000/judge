@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, Plus, History, Settings, Search, Trash2, 
-  RefreshCw, Eye, EyeOff, ShieldCheck, Sliders, Server, KeyRound, Check 
+  RefreshCw, Eye, EyeOff, ShieldCheck, Sliders, Server, KeyRound, Check, Zap
 } from 'lucide-react';
 import { Session, ProviderStatus } from '../../types';
 import { api } from '../../services/api';
@@ -12,6 +12,7 @@ interface SidebarDrawerProps {
   onNewSession: () => void;
   onSelectSession: (session: Session) => void;
   onOpenComparison: () => void;
+  onOpenBenchmark?: () => void;
   hasCompletedSession: boolean;
   providers: ProviderStatus[];
   onRefreshProviders: () => void;
@@ -23,6 +24,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onNewSession,
   onSelectSession,
   onOpenComparison: _onOpenComparison,
+  onOpenBenchmark,
   hasCompletedSession: _hasCompletedSession,
   providers,
   onRefreshProviders,
@@ -165,8 +167,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           </button>
         </div>
 
-        {/* Minimal Action: New Evaluation */}
-        <div className="p-3 border-b border-zinc-800/50">
+        {/* Minimal Action: New Evaluation & Benchmark */}
+        <div className="p-3 border-b border-zinc-800/50 space-y-2">
           <button
             onClick={() => {
               onNewSession();
@@ -177,6 +179,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             <Plus className="w-3 h-3 text-zinc-400" />
             <span>New Evaluation</span>
           </button>
+          {onOpenBenchmark && (
+            <button
+              onClick={() => {
+                onClose();
+                onOpenBenchmark();
+              }}
+              className="w-full flex items-center justify-center space-x-1.5 py-1.5 rounded-md border border-indigo-700/60 hover:border-indigo-500 bg-indigo-950/40 hover:bg-indigo-900/50 text-indigo-200 text-xs font-mono transition"
+            >
+              <Zap className="w-3 h-3 text-indigo-400 fill-current" />
+              <span>Run Benchmark Suite</span>
+            </button>
+          )}
         </div>
 
         {/* Navigation Tabs */}
