@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Maximize2, RotateCcw, Copy, Check, AlertCircle } from 'lucide-react';
+import React, { useRef, useEffect } from 'react';
+import { Maximize2, RotateCcw, AlertCircle } from 'lucide-react';
 import { Execution, ModelTarget, ProviderStatus } from '../../types';
 
 interface ColumnCardProps {
@@ -26,7 +26,6 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
   onRetry,
 }) => {
   const contentRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
 
   const status = execution?.status || 'pending';
   const isRunning = status === 'running';
@@ -39,24 +38,21 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
     }
   }, [streamText, isRunning]);
 
-  const handleCopy = () => {
-    const text = streamText || execution?.final_output || '';
-    if (text) {
-      navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   const currentProvider = providers.find((p) => p.provider_id === target.provider_id);
   const availableModels = currentProvider?.available_models || [target.model_id];
 
+  const durationStr = execution?.duration_ms
+    ? `${(execution.duration_ms / 1000).toFixed(2)}s`
+    : '0.00s';
+
+  const costStr = `$${(execution?.estimated_cost || 0).toFixed(4)}`;
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-text relative group bg-transparent">
-      {/* Minimal Header */}
-      <div className="px-5 py-2.5 flex items-center justify-between border-b border-zinc-800/60 select-none">
-        <div className="flex items-center space-x-2">
-          {/* Status Dot */}
+      {/* Header: Model Name + Time Taken + Price + Inspect & Retry */}
+      <div className="px-5 py-2.5 flex items-center justify-between border-b border-zinc-800/60 select-none bg-[#090b10]">
+        {/* Left: Status dot + Model Selector + Time + Price */}
+        <div className="flex items-center space-x-3 truncate">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               isRunning
@@ -69,11 +65,12 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
             }`}
           />
 
+          {/* Model Selector Dropdown */}
           <select
             value={target.model_id}
             disabled={isRunning}
             onChange={(e) => onUpdateTarget(index, { model_id: e.target.value })}
-            className="bg-transparent text-xs font-mono font-semibold text-zinc-200 focus:outline-none cursor-pointer truncate max-w-[180px]"
+            className="bg-transparent text-xs font-mono font-semibold text-zinc-100 focus:outline-none cursor-pointer truncate max-w-[160px] hover:text-white transition"
           >
             {availableModels.map((m) => (
               <option key={m} value={m} className="bg-zinc-900 text-zinc-200">
@@ -81,22 +78,25 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
               </option>
             ))}
           </select>
+
+          {/* Time Taken & Price directly beside the model name */}
+          <div className="flex items-center space-x-2 text-[11px] font-mono">
+            <span className="text-zinc-400 font-medium" title="Time taken">
+              {durationStr}
+            </span>
+            <span className="text-zinc-600">•</span>
+            <span className="text-emerald-400/90 font-medium" title="Estimated cost">
+              {costStr}
+            </span>
+          </div>
         </div>
 
-        {/* Header Tools */}
-        <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition">
-          <button
-            onClick={handleCopy}
-            className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition"
-            title="Copy response"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
-
+        {/* Right: Inspect & Retry Options (No Copy) */}
+        <div className="flex items-center space-x-1">
           <button
             onClick={() => onInspect(index)}
             className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition"
-            title="Inspect"
+            title="Full screen / Inspect"
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
@@ -116,7 +116,7 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
       {/* Streamed Output Content */}
       <div
         ref={contentRef}
-        className="flex-1 p-5 overflow-y-auto font-sans text-xs leading-relaxed text-zinc-300 space-y-3 pb-28"
+        className="flex-1 p-5 overflow-y-auto font-sans text-xs leading-relaxed text-zinc-300 space-y-3 pb-24"
       >
         {execution?.error_message && (
           <div className="p-3 rounded-lg bg-red-950/30 border border-red-800/50 text-red-300 font-mono text-[11px] flex items-start space-x-2">
@@ -137,21 +137,6 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
           )
         )}
       </div>
-
-      {/* Minimal Footer Telemetry */}
-      {(execution?.duration_ms || isRunning) && (
-        <div className="absolute bottom-24 left-5 right-5 flex items-center justify-between text-[10px] font-mono text-zinc-500 select-none pointer-events-none">
-          <span>
-            {execution?.duration_ms ? `${(execution.duration_ms / 1000).toFixed(2)}s` : '...'}
-          </span>
-          <span>
-            {execution?.output_tokens ? `${execution.output_tokens} tok` : ''}
-          </span>
-          <span>
-            {execution?.estimated_cost ? `$${execution.estimated_cost.toFixed(4)}` : ''}
-          </span>
-        </div>
-      )}
     </div>
   );
 };

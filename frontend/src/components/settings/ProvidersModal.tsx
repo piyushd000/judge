@@ -32,7 +32,7 @@ export const ProvidersModal: React.FC<ProvidersModalProps> = ({ providers, onRef
     if (!apiKey.trim() && selectedProvider !== 'mock') return;
     try {
       setSaving(true);
-      await api.saveProviderKey(selectedProvider, apiKey, baseUrl || undefined);
+      await api.saveProviderKey(selectedProvider, apiKey, { base_url: baseUrl || undefined });
       setApiKey('');
       onRefresh();
     } catch (err: any) {

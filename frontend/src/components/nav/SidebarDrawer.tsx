@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  X, Plus, History, Key, BarChart3, Search, Trash2, 
-  RefreshCw, Eye, EyeOff, ShieldCheck, Scale 
+  X, Plus, History, Settings, Search, Trash2, 
+  RefreshCw, Eye, EyeOff, ShieldCheck, Sliders, Server, KeyRound, Check 
 } from 'lucide-react';
 import { Session, ProviderStatus } from '../../types';
 import { api } from '../../services/api';
@@ -22,24 +22,43 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onClose,
   onNewSession,
   onSelectSession,
-  onOpenComparison,
-  hasCompletedSession,
+  onOpenComparison: _onOpenComparison,
+  hasCompletedSession: _hasCompletedSession,
   providers,
   onRefreshProviders,
 }) => {
-  const [activeTab, setActiveTab] = useState<'history' | 'providers'>('history');
+  const [activeTab, setActiveTab] = useState<'sessions' | 'settings'>('sessions');
   const [sessions, setSessions] = useState<Session[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  // Provider config state
-  const [selectedProvider, setSelectedProvider] = useState<string>(providers[0]?.provider_id || 'openai');
+  // Selected Provider Settings State
+  const [selectedProviderId, setSelectedProviderId] = useState<string>(providers[0]?.provider_id || 'openai');
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
+  const [temperature, setTemperature] = useState<number>(0.7);
+  const [maxTokens, setMaxTokens] = useState<number>(4096);
+  const [organizationId, setOrganizationId] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
-  const [testResult, setTestResult] = useState<{ connected: boolean; error?: string } | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [testResult, setTestResult] = useState<{ connected: boolean; latencyMs?: number; models?: string[]; error?: string } | null>(null);
+
+  const currentProvider = providers.find((p) => p.provider_id === selectedProviderId);
+
+  // Sync state when provider selection changes
+  useEffect(() => {
+    if (currentProvider) {
+      setBaseUrl(currentProvider.base_url || '');
+      setTemperature(currentProvider.temperature ?? 0.7);
+      setMaxTokens(currentProvider.max_tokens ?? 4096);
+      setOrganizationId(currentProvider.organization_id || '');
+      setApiKey('');
+      setTestResult(null);
+      setSaveSuccess(false);
+    }
+  }, [selectedProviderId, currentProvider]);
 
   useEffect(() => {
     if (isOpen) {
@@ -61,37 +80,53 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   const handleDeleteSession = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Delete session?')) {
+    if (confirm('Delete this evaluation session?')) {
       await api.deleteHistory(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
     }
   };
 
-  const handleSaveKey = async () => {
-    if (!apiKey.trim()) return;
+  const handleSaveSettings = async () => {
     try {
       setSavingKey(true);
-      await api.saveProviderKey(selectedProvider, apiKey, baseUrl || undefined);
+      await api.saveProviderKey(selectedProviderId, apiKey, {
+        base_url: baseUrl || undefined,
+        temperature,
+        max_tokens: maxTokens,
+        organization_id: organizationId || undefined,
+      });
       setApiKey('');
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
       onRefreshProviders();
-      setTestResult({ connected: true });
     } catch (err: any) {
-      alert(err.message || 'Failed to save key');
+      alert(err.message || 'Failed to save settings');
     } finally {
       setSavingKey(false);
     }
   };
 
-  const handleTestKey = async () => {
+  const handleTestConnection = async () => {
     try {
       setTestingKey(true);
       setTestResult(null);
-      const res = await api.testProvider(selectedProvider, apiKey || undefined, baseUrl || undefined);
-      setTestResult({ connected: res.connected });
+      const start = performance.now();
+      const res = await api.testProvider(selectedProviderId, apiKey || undefined, baseUrl || undefined);
+      const latencyMs = Math.round(performance.now() - start);
+      setTestResult({ connected: res.connected, latencyMs, models: res.models });
     } catch (err: any) {
-      setTestResult({ connected: false, error: err.message || 'Connection failed' });
+      setTestResult({ connected: false, error: err.message || 'Connection test failed' });
     } finally {
       setTestingKey(false);
+    }
+  };
+
+  const handleRemoveKey = async () => {
+    if (confirm(`Remove credentials for ${currentProvider?.display_name}?`)) {
+      await api.removeProviderKey(selectedProviderId);
+      setApiKey('');
+      setTestResult(null);
+      onRefreshProviders();
     }
   };
 
@@ -103,256 +138,368 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
       s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const currentProviderInfo = providers.find((p) => p.provider_id === selectedProvider);
-
   return (
     <div className="fixed inset-0 z-50 flex select-none">
-      {/* Backdrop */}
+      {/* Dim Backdrop */}
       <div 
         onClick={onClose}
         className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity" 
       />
 
-      {/* Drawer Container */}
-      <div className="relative w-84 sm:w-96 bg-[#0c0e14] border-r border-zinc-800/80 h-full flex flex-col shadow-2xl z-10">
-        {/* Drawer Header */}
-        <div className="p-4 border-b border-zinc-800/80 flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-6 h-6 rounded bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-              <Scale className="w-3.5 h-3.5" />
-            </div>
-            <span className="font-bold text-sm tracking-tight text-zinc-100 font-mono">
+      {/* Minimalist Slider Container */}
+      <div className="relative w-84 sm:w-96 bg-[#08090d] border-r border-zinc-800/70 h-full flex flex-col shadow-2xl z-10 font-sans">
+        {/* Top Header */}
+        <div className="px-5 py-3.5 border-b border-zinc-800/60 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <span className="font-mono font-bold text-xs tracking-wider text-zinc-200">
               JUDGE
             </span>
-            <span className="text-[10px] px-1 py-0.2 rounded bg-zinc-800 text-zinc-400 font-mono">
-              v1.0
-            </span>
+            <span className="text-[10px] font-mono text-zinc-500">/ HARNESS</span>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
+            className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Quick Action: New Session & Compare */}
-        <div className="p-3 border-b border-zinc-800/60 space-y-2">
+        {/* Minimal Action: New Evaluation */}
+        <div className="p-3 border-b border-zinc-800/50">
           <button
             onClick={() => {
               onNewSession();
               onClose();
             }}
-            className="w-full flex items-center justify-center space-x-2 py-2 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition"
+            className="w-full flex items-center justify-center space-x-1.5 py-1.5 rounded-md border border-zinc-700/60 hover:border-zinc-500 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-200 text-xs font-mono transition"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3 h-3 text-zinc-400" />
             <span>New Evaluation</span>
           </button>
-
-          {hasCompletedSession && (
-            <button
-              onClick={() => {
-                onOpenComparison();
-                onClose();
-              }}
-              className="w-full flex items-center justify-center space-x-2 py-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/80 text-indigo-300 text-xs font-medium border border-zinc-700/60 transition"
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Compare & Evaluate Results</span>
-            </button>
-          )}
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-zinc-800 text-xs font-medium text-zinc-400">
+        <div className="flex border-b border-zinc-800/60 text-xs font-mono">
           <button
-            onClick={() => setActiveTab('history')}
+            onClick={() => setActiveTab('sessions')}
             className={`flex-1 py-2 flex items-center justify-center space-x-1.5 border-b-2 transition ${
-              activeTab === 'history'
-                ? 'border-indigo-500 text-zinc-100'
-                : 'border-transparent hover:text-zinc-300'
+              activeTab === 'sessions'
+                ? 'border-zinc-200 text-zinc-100 font-semibold'
+                : 'border-transparent text-zinc-500 hover:text-zinc-300'
             }`}
           >
             <History className="w-3.5 h-3.5" />
-            <span>Past Sessions</span>
+            <span>Sessions</span>
           </button>
 
           <button
-            onClick={() => setActiveTab('providers')}
+            onClick={() => setActiveTab('settings')}
             className={`flex-1 py-2 flex items-center justify-center space-x-1.5 border-b-2 transition ${
-              activeTab === 'providers'
-                ? 'border-indigo-500 text-zinc-100'
-                : 'border-transparent hover:text-zinc-300'
+              activeTab === 'settings'
+                ? 'border-zinc-200 text-zinc-100 font-semibold'
+                : 'border-transparent text-zinc-500 hover:text-zinc-300'
             }`}
           >
-            <Key className="w-3.5 h-3.5" />
-            <span>API Providers</span>
+            <Settings className="w-3.5 h-3.5" />
+            <span>Settings</span>
           </button>
         </div>
 
-        {/* Drawer Content */}
-        <div className="flex-1 overflow-y-auto p-3">
-          {activeTab === 'history' ? (
-            <div className="space-y-2">
-              <div className="relative mb-2">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-zinc-500" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search past prompts..."
-                  className="w-full bg-[#121520] border border-zinc-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              {loadingHistory ? (
-                <div className="text-center py-8 text-xs text-zinc-500 font-mono">
-                  Loading history...
-                </div>
-              ) : filteredSessions.length === 0 ? (
-                <div className="text-center py-8 text-xs text-zinc-500">
-                  No sessions found.
-                </div>
-              ) : (
-                filteredSessions.map((s) => (
-                  <div
-                    key={s.id}
-                    onClick={() => {
-                      onSelectSession(s);
-                      onClose();
-                    }}
-                    className="p-2.5 rounded-lg bg-[#121520] hover:bg-[#181d2c] border border-zinc-800/80 transition cursor-pointer group space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-zinc-200 truncate max-w-[190px]">
-                        {s.title}
-                      </span>
-                      <button
-                        onClick={(e) => handleDeleteSession(s.id, e)}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-500 hover:text-red-400 transition"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 line-clamp-1">
-                      {s.prompt}
-                    </p>
-                    <div className="text-[10px] font-mono text-zinc-500 pt-1 flex justify-between">
-                      <span>{s.executions.length} models</span>
-                      <span>{new Date(s.created_at).toLocaleDateString()}</span>
-                    </div>
-                  </div>
-                ))
-              )}
+        {/* Tab 1: Sessions History */}
+        {activeTab === 'sessions' && (
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <div className="relative mb-1">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-zinc-600" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search history..."
+                className="w-full bg-[#0d0f15] border border-zinc-800/80 rounded-md pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-700 font-mono"
+              />
             </div>
-          ) : (
-            <div className="space-y-4 text-xs">
-              <div>
-                <label className="text-[11px] font-medium text-zinc-400 block mb-1">
-                  Select Provider
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {providers.map((p) => (
+
+            {loadingHistory ? (
+              <div className="text-center py-8 text-xs text-zinc-600 font-mono">
+                Loading...
+              </div>
+            ) : filteredSessions.length === 0 ? (
+              <div className="text-center py-8 text-xs text-zinc-600 font-mono">
+                No past sessions.
+              </div>
+            ) : (
+              filteredSessions.map((s) => (
+                <div
+                  key={s.id}
+                  onClick={() => {
+                    onSelectSession(s);
+                    onClose();
+                  }}
+                  className="p-2.5 rounded-md hover:bg-zinc-900/80 border border-transparent hover:border-zinc-800 transition cursor-pointer group space-y-1"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-zinc-300 font-medium truncate max-w-[200px]">
+                      {s.title}
+                    </span>
                     <button
-                      key={p.provider_id}
-                      onClick={() => {
-                        setSelectedProvider(p.provider_id);
-                        setTestResult(null);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-md text-left truncate border transition ${
-                        selectedProvider === p.provider_id
-                          ? 'bg-indigo-600/20 border-indigo-500/50 text-indigo-200 font-semibold'
-                          : 'bg-[#121520] border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                      }`}
+                      onClick={(e) => handleDeleteSession(s.id, e)}
+                      className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-500 hover:text-red-400 transition"
                     >
-                      {p.display_name}
+                      <Trash2 className="w-3 h-3" />
                     </button>
-                  ))}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 line-clamp-1 font-mono">
+                    {s.prompt}
+                  </p>
+                  <div className="text-[10px] font-mono text-zinc-600 flex justify-between pt-0.5">
+                    <span>{s.executions.length} models</span>
+                    <span>{new Date(s.created_at).toLocaleDateString()}</span>
+                  </div>
                 </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: Proper API Provider Settings */}
+        {activeTab === 'settings' && (
+          <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs font-sans">
+            {/* Provider Selector Pills */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-mono font-medium text-zinc-400 uppercase tracking-wider block">
+                Select Provider
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {providers.map((p) => (
+                  <button
+                    key={p.provider_id}
+                    onClick={() => {
+                      setSelectedProviderId(p.provider_id);
+                      setTestResult(null);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md text-left text-xs font-mono transition border truncate ${
+                      selectedProviderId === p.provider_id
+                        ? 'bg-zinc-800 border-zinc-600 text-zinc-100 font-semibold'
+                        : 'bg-[#0d0f15] border-zinc-800/80 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{p.display_name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Provider Configuration Options */}
+            <div className="space-y-4 pt-1">
+              {/* Key Status Header */}
+              <div className="flex items-center justify-between p-2 rounded bg-[#0d0f15] border border-zinc-800/80 text-[11px] font-mono">
+                <div className="flex items-center space-x-1.5">
+                  <ShieldCheck className={`w-3.5 h-3.5 ${currentProvider?.has_key ? 'text-emerald-400' : 'text-zinc-600'}`} />
+                  <span className={currentProvider?.has_key ? 'text-zinc-200' : 'text-zinc-500'}>
+                    {currentProvider?.has_key ? 'Encrypted key active' : 'No key configured'}
+                  </span>
+                </div>
+                {currentProvider?.has_key && selectedProviderId !== 'mock' && (
+                  <button
+                    onClick={handleRemoveKey}
+                    className="text-red-400 hover:text-red-300 text-[10px] underline"
+                  >
+                    Revoke
+                  </button>
+                )}
               </div>
 
-              {currentProviderInfo?.has_key && (
-                <div className="flex items-center space-x-1.5 text-emerald-400 text-[11px] font-mono bg-emerald-950/20 border border-emerald-800/40 p-2 rounded-md">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>Key is securely encrypted and active.</span>
-                </div>
-              )}
-
-              {selectedProvider !== 'mock' && (
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium text-zinc-400 block">
-                    API Key
-                  </label>
+              {/* 1. API Key Field */}
+              {selectedProviderId !== 'mock' && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                    <span className="flex items-center space-x-1">
+                      <KeyRound className="w-3 h-3 text-zinc-500" />
+                      <span>API Key</span>
+                    </span>
+                  </div>
                   <div className="relative">
                     <input
                       type={showKey ? 'text' : 'password'}
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="sk-..."
-                      className="w-full bg-[#121520] border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-500 pr-8"
+                      placeholder={currentProvider?.has_key ? '••••••••••••••••' : 'Enter API key...'}
+                      className="w-full bg-[#0d0f15] border border-zinc-800 rounded px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 pr-8"
                     />
                     <button
                       type="button"
                       onClick={() => setShowKey(!showKey)}
                       className="absolute right-2 top-2 text-zinc-500 hover:text-zinc-300"
                     >
-                      {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     </button>
                   </div>
                 </div>
               )}
 
-              {(selectedProvider === 'custom' || selectedProvider === 'openrouter') && (
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium text-zinc-400 block">
-                    Custom Base URL
+              {/* 2. Custom Base URL / Endpoint Field */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <span className="flex items-center space-x-1">
+                    <Server className="w-3 h-3 text-zinc-500" />
+                    <span>Base URL / Endpoint</span>
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://api.openai.com/v1"
+                  className="w-full bg-[#0d0f15] border border-zinc-800 rounded px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-600"
+                />
+                {/* Presets for local models */}
+                <div className="flex items-center space-x-1.5 pt-0.5">
+                  <span className="text-[10px] text-zinc-600 font-mono">Presets:</span>
+                  <button
+                    type="button"
+                    onClick={() => setBaseUrl('http://localhost:11434/v1')}
+                    className="text-[10px] font-mono text-zinc-400 hover:text-zinc-200 underline"
+                  >
+                    Ollama
+                  </button>
+                  <span className="text-zinc-700">•</span>
+                  <button
+                    type="button"
+                    onClick={() => setBaseUrl('http://localhost:1234/v1')}
+                    className="text-[10px] font-mono text-zinc-400 hover:text-zinc-200 underline"
+                  >
+                    LM Studio
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Temperature Setting */}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <span className="flex items-center space-x-1">
+                    <Sliders className="w-3 h-3 text-zinc-500" />
+                    <span>Temperature</span>
+                  </span>
+                  <span className="text-zinc-200">{temperature.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={temperature}
+                  onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                  className="w-full accent-zinc-300 bg-zinc-800 h-1 rounded cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-zinc-600">
+                  <span>0.0 (Deterministic)</span>
+                  <span>1.0 (Creative)</span>
+                </div>
+              </div>
+
+              {/* 4. Max Tokens Setting */}
+              <div className="space-y-1 pt-1">
+                <label className="text-[11px] font-mono text-zinc-400 block">
+                  Max Output Tokens
+                </label>
+                <div className="flex items-center space-x-1.5">
+                  {[1024, 2048, 4096, 8192].map((tokens) => (
+                    <button
+                      key={tokens}
+                      type="button"
+                      onClick={() => setMaxTokens(tokens)}
+                      className={`flex-1 py-1 rounded text-[11px] font-mono border transition ${
+                        maxTokens === tokens
+                          ? 'bg-zinc-800 border-zinc-600 text-zinc-100 font-semibold'
+                          : 'bg-[#0d0f15] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {tokens}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 5. Organization ID (Optional) */}
+              {(selectedProviderId === 'openai' || selectedProviderId === 'anthropic') && (
+                <div className="space-y-1 pt-1">
+                  <label className="text-[11px] font-mono text-zinc-400 block">
+                    Organization / Project ID (Optional)
                   </label>
                   <input
                     type="text"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder={selectedProvider === 'custom' ? 'http://localhost:11434/v1' : 'https://openrouter.ai/api/v1'}
-                    className="w-full bg-[#121520] border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-500"
+                    value={organizationId}
+                    onChange={(e) => setOrganizationId(e.target.value)}
+                    placeholder="org-..."
+                    className="w-full bg-[#0d0f15] border border-zinc-800 rounded px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-600"
                   />
                 </div>
               )}
 
+              {/* Connection Verification Feedback */}
               {testResult && (
                 <div className={`p-2 rounded text-[11px] font-mono border ${
-                  testResult.connected 
-                    ? 'bg-emerald-950/30 border-emerald-800 text-emerald-300'
-                    : 'bg-red-950/30 border-red-800 text-red-300'
+                  testResult.connected
+                    ? 'bg-emerald-950/20 border-emerald-800 text-emerald-300'
+                    : 'bg-red-950/20 border-red-800 text-red-300'
                 }`}>
-                  {testResult.connected ? '✓ Connection verified' : `✗ ${testResult.error || 'Failed'}`}
+                  {testResult.connected 
+                    ? `✓ Connection ok (${testResult.latencyMs || 0}ms)` 
+                    : `✗ ${testResult.error || 'Connection failed'}`}
                 </div>
               )}
 
-              <div className="pt-2 flex items-center justify-between">
+              {/* Action Buttons: Test Connection & Save */}
+              <div className="pt-2 flex items-center justify-between border-t border-zinc-800/60">
                 <button
                   type="button"
-                  onClick={handleTestKey}
+                  onClick={handleTestConnection}
                   disabled={testingKey}
-                  className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs transition"
+                  className="px-3 py-1.5 rounded bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 text-xs font-mono transition"
                 >
                   <RefreshCw className={`w-3 h-3 inline mr-1 ${testingKey ? 'animate-spin' : ''}`} />
-                  <span>Test</span>
+                  <span>Test API</span>
                 </button>
 
-                {selectedProvider !== 'mock' && (
-                  <button
-                    type="button"
-                    onClick={handleSaveKey}
-                    disabled={savingKey || !apiKey.trim()}
-                    className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition disabled:opacity-50"
-                  >
-                    {savingKey ? 'Saving...' : 'Save Key'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleSaveSettings}
+                  disabled={savingKey}
+                  className="px-3.5 py-1.5 rounded bg-zinc-200 hover:bg-white text-zinc-950 text-xs font-mono font-medium transition shadow-sm"
+                >
+                  {saveSuccess ? (
+                    <span className="flex items-center space-x-1">
+                      <Check className="w-3 h-3 text-emerald-600" />
+                      <span>Saved</span>
+                    </span>
+                  ) : savingKey ? (
+                    'Saving...'
+                  ) : (
+                    'Save Settings'
+                  )}
+                </button>
+              </div>
+
+              {/* Supported Models Preview */}
+              <div className="pt-3 border-t border-zinc-800/40 space-y-1">
+                <span className="text-[10px] uppercase font-mono text-zinc-500 block">
+                  Available Models ({currentProvider?.available_models.length || 0})
+                </span>
+                <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                  {currentProvider?.available_models.map((m) => (
+                    <span
+                      key={m}
+                      className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-400"
+                    >
+                      {m}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

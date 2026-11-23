@@ -15,11 +15,27 @@ export const api = {
     return res.json();
   },
 
-  async saveProviderKey(provider_id: string, api_key: string, base_url?: string): Promise<void> {
+  async saveProviderKey(
+    provider_id: string,
+    api_key: string,
+    options?: {
+      base_url?: string;
+      temperature?: number;
+      max_tokens?: number;
+      organization_id?: string;
+    }
+  ): Promise<void> {
     const res = await fetch(`${API_BASE}/providers/key`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider_id, api_key, base_url }),
+      body: JSON.stringify({
+        provider_id,
+        api_key,
+        base_url: options?.base_url,
+        temperature: options?.temperature,
+        max_tokens: options?.max_tokens,
+        organization_id: options?.organization_id,
+      }),
     });
     if (!res.ok) throw new Error('Failed to save provider key');
   },

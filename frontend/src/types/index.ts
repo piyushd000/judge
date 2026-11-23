@@ -44,6 +44,9 @@ export interface ProviderStatus {
   display_name: string;
   has_key: boolean;
   base_url?: string;
+  temperature?: number;
+  max_tokens?: number;
+  organization_id?: string;
   available_models: string[];
 }
 

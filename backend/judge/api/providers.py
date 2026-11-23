@@ -28,6 +28,9 @@ async def list_providers():
             display_name=adapter.display_name,
             has_key=has_key,
             base_url=base_url,
+            temperature=cfg.get("temperature", 0.7),
+            max_tokens=cfg.get("max_tokens", 4096),
+            organization_id=cfg.get("organization_id"),
             available_models=models
         ))
     return result
@@ -37,7 +40,14 @@ async def save_provider_key(key_in: ProviderKeyIn):
     adapter = registry.get(key_in.provider_id)
     if not adapter:
         raise HTTPException(status_code=400, detail=f"Unknown provider {key_in.provider_id}")
-    keystore.set_key(key_in.provider_id, key_in.api_key, key_in.base_url)
+    keystore.set_key(
+        key_in.provider_id,
+        key_in.api_key,
+        key_in.base_url,
+        key_in.temperature,
+        key_in.max_tokens,
+        key_in.organization_id
+    )
     return {"status": "saved", "provider_id": key_in.provider_id}
 
 @router.delete("/{provider_id}")

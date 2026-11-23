@@ -76,10 +76,16 @@ class ProviderKeyIn(BaseModel):
     provider_id: str
     api_key: str
     base_url: Optional[str] = None
+    temperature: Optional[float] = None
+    max_tokens: Optional[int] = None
+    organization_id: Optional[str] = None
 
 class ProviderStatus(BaseModel):
     provider_id: str
     display_name: str
     has_key: bool
     base_url: Optional[str] = None
+    temperature: Optional[float] = 0.7
+    max_tokens: Optional[int] = 4096
+    organization_id: Optional[str] = None
     available_models: List[str] = Field(default_factory=list)

@@ -69,13 +69,28 @@ class SecureKeyStore:
         except Exception:
             pass
 
-    def set_key(self, provider_id: str, api_key: str, base_url: Optional[str] = None):
+    def set_key(
+        self,
+        provider_id: str,
+        api_key: str,
+        base_url: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        organization_id: Optional[str] = None
+    ):
         data = self._load_data()
-        data[provider_id] = {
-            "api_key": api_key,
-            "base_url": base_url,
-            "updated_at": os.times()[4]
-        }
+        entry = data.get(provider_id, {})
+        entry["api_key"] = api_key
+        if base_url is not None:
+            entry["base_url"] = base_url
+        if temperature is not None:
+            entry["temperature"] = temperature
+        if max_tokens is not None:
+            entry["max_tokens"] = max_tokens
+        if organization_id is not None:
+            entry["organization_id"] = organization_id
+        entry["updated_at"] = os.times()[4]
+        data[provider_id] = entry
         self._save_data(data)
 
     def get_key(self, provider_id: str) -> Optional[str]:
@@ -112,7 +127,10 @@ class SecureKeyStore:
         for pid, val in data.items():
             result[pid] = {
                 "has_key": bool(val.get("api_key")),
-                "base_url": val.get("base_url")
+                "base_url": val.get("base_url"),
+                "temperature": val.get("temperature", 0.7),
+                "max_tokens": val.get("max_tokens", 4096),
+                "organization_id": val.get("organization_id")
             }
         # Check env vars
         env_map = {
