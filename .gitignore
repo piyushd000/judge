@@ -2,9 +2,11 @@
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # Node / npm
 node_modules/
+dist/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -16,6 +18,13 @@ yarn-error.log*
 venv/
 .venv/
 ENV/
+.keystore.enc
+.key_salt
+
+# Local database & sessions
+data/
+*.db
+*.log
 
 # OS generated files
 .DS_Store
