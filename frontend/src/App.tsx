@@ -1,22 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { TopNav } from './components/nav/TopNav';
+import { PanelLeft, BarChart3 } from 'lucide-react';
+import { SidebarDrawer } from './components/nav/SidebarDrawer';
 import { PromptComposer } from './components/composer/PromptComposer';
 import { ExecutionColumns } from './components/columns/ExecutionColumns';
 import { ColumnInspector } from './components/inspector/ColumnInspector';
 import { ComparisonModal } from './components/comparison/ComparisonModal';
-import { ProvidersModal } from './components/settings/ProvidersModal';
-import { HistoryDrawer } from './components/history/HistoryDrawer';
-import { SettingsModal } from './components/settings/SettingsModal';
 import { Session, ModelTarget, ExecutionMode, ProviderStatus, SSEEvent } from './types';
 import { api } from './services/api';
 
 const DEFAULT_MODELS: ModelTarget[] = [
-  { provider_id: 'openai', model_id: 'gpt-4o', column_index: 0 },
-  { provider_id: 'anthropic', model_id: 'claude-3-7-sonnet', column_index: 1 },
-  { provider_id: 'gemini', model_id: 'gemini-2.5-pro', column_index: 2 },
-];
-
-const MOCK_FALLBACK_MODELS: ModelTarget[] = [
   { provider_id: 'mock', model_id: 'judge-mock-fast', column_index: 0 },
   { provider_id: 'mock', model_id: 'judge-mock-reasoner', column_index: 1 },
   { provider_id: 'mock', model_id: 'judge-mock-coder', column_index: 2 },
@@ -32,16 +24,13 @@ export const App: React.FC = () => {
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [attachments, setAttachments] = useState<{ name: string; size: number }[]>([]);
 
-  // Modal & Drawer visibility toggles
+  // Drawers & Modals
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
-  const [showProviders, setShowProviders] = useState<boolean>(false);
-  const [showHistory, setShowHistory] = useState<boolean>(false);
-  const [showSettings, setShowSettings] = useState<boolean>(false);
 
   const eventSourceRef = useRef<EventSource | null>(null);
 
-  // Load configured providers on mount
   useEffect(() => {
     loadProviders();
   }, []);
@@ -51,33 +40,18 @@ export const App: React.FC = () => {
       const list = await api.listProviders();
       setProviders(list);
 
-      // If no live API keys are configured, set mock models by default for immediate usability
-      const hasAnyLiveKey = list.some((p) => p.provider_id !== 'mock' && p.has_key);
-      if (!hasAnyLiveKey) {
-        setSelectedModels(MOCK_FALLBACK_MODELS);
+      // Check if user has active live keys
+      const activeLive = list.filter((p) => p.provider_id !== 'mock' && p.has_key);
+      if (activeLive.length >= 2) {
+        setSelectedModels([
+          { provider_id: activeLive[0].provider_id, model_id: activeLive[0].available_models[0], column_index: 0 },
+          { provider_id: activeLive[1].provider_id, model_id: activeLive[1].available_models[0], column_index: 1 },
+          { provider_id: activeLive[2]?.provider_id || activeLive[0].provider_id, model_id: activeLive[2]?.available_models[0] || activeLive[0].available_models[1] || 'default', column_index: 2 },
+        ]);
       }
     } catch (e) {
       console.error('Failed to load providers:', e);
     }
-  };
-
-  const handleAddModel = () => {
-    const nextCol = selectedModels.length;
-    // Pick next available provider or default to mock/openai
-    const provider = providers.find((p) => p.has_key) || providers[0] || { provider_id: 'mock', available_models: ['judge-mock-fast'] };
-    const model = provider.available_models[0] || 'default-model';
-    setSelectedModels([
-      ...selectedModels,
-      { provider_id: provider.provider_id, model_id: model, column_index: nextCol },
-    ]);
-  };
-
-  const handleRemoveModel = (index: number) => {
-    if (selectedModels.length <= 1) return;
-    const updated = selectedModels
-      .filter((_, i) => i !== index)
-      .map((m, i) => ({ ...m, column_index: i }));
-    setSelectedModels(updated);
   };
 
   const handleUpdateModel = (index: number, updated: Partial<ModelTarget>) => {
@@ -88,7 +62,6 @@ export const App: React.FC = () => {
 
   const handleNewSession = () => {
     if (isRunning) {
-      if (!confirm('An evaluation is running. Stop and start a new session?')) return;
       handleCancelAll();
     }
     setPrompt('');
@@ -104,7 +77,6 @@ export const App: React.FC = () => {
       setIsRunning(true);
       setStreamMap({});
 
-      // Create session in backend
       const session = await api.createSession({
         prompt: prompt.trim(),
         mode,
@@ -113,7 +85,6 @@ export const App: React.FC = () => {
 
       setCurrentSession(session);
 
-      // Connect to SSE event stream
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
       }
@@ -141,10 +112,6 @@ export const App: React.FC = () => {
           }
         });
       });
-
-      es.onerror = () => {
-        // Handle stream disconnect
-      };
     } catch (err: any) {
       alert(err.message || 'Failed to start evaluation');
       setIsRunning(false);
@@ -162,7 +129,6 @@ export const App: React.FC = () => {
       }));
     }
 
-    // Update execution status in currentSession
     setCurrentSession((prev) => {
       if (!prev) return prev;
       const updatedExecs = prev.executions.map((e) => {
@@ -193,7 +159,6 @@ export const App: React.FC = () => {
         return e;
       });
 
-      // Check if all are done
       const allFinished = updatedExecs.every((e) =>
         ['completed', 'failed', 'cancelled'].includes(e.status)
       );
@@ -232,7 +197,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSelectHistorySession = async (session: Session) => {
+  const handleSelectHistorySession = (session: Session) => {
     setCurrentSession(session);
     setPrompt(session.prompt);
     setMode(session.mode);
@@ -243,7 +208,6 @@ export const App: React.FC = () => {
         column_index: e.column_index,
       }))
     );
-    // Populate streamMap from completed outputs
     const map: Record<number, string> = {};
     session.executions.forEach((e) => {
       map[e.column_index] = e.final_output;
@@ -251,56 +215,94 @@ export const App: React.FC = () => {
     setStreamMap(map);
   };
 
-  const activeCount =
-    currentSession?.executions.filter((e) => e.status === 'running').length || 0;
   const hasCompleted = Boolean(
     currentSession?.executions.some((e) => e.status === 'completed')
   );
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0b0d13]">
-      {/* Area A: Top Navigation */}
-      <TopNav
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans select-none">
+      {/* Top Minimal Bar */}
+      <header className="h-10 px-3 flex items-center justify-between border-b border-zinc-800/60 z-20 bg-[#090b10]">
+        {/* Left: Hamburger Drawer Trigger */}
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setIsDrawerOpen(true)}
+            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
+            title="Open Sessions & Settings"
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+
+          <span className="text-xs font-bold font-mono tracking-tight text-zinc-300">
+            JUDGE
+          </span>
+        </div>
+
+        {/* Center: Active Task Prompt Display */}
+        {currentSession ? (
+          <div className="flex items-center space-x-2 px-3 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 max-w-lg truncate text-[11px] font-mono text-zinc-300">
+            <span className="text-zinc-500 font-semibold uppercase text-[10px]">Prompt:</span>
+            <span className="truncate">{currentSession.prompt}</span>
+          </div>
+        ) : (
+          <div className="text-[11px] text-zinc-600 font-mono">
+            One task • 3 Models • Parallel evaluation
+          </div>
+        )}
+
+        {/* Right: Quick Compare Button if session is complete */}
+        <div className="flex items-center space-x-2">
+          {hasCompleted && (
+            <button
+              onClick={() => setShowComparison(true)}
+              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-medium border border-indigo-500/40 transition"
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Compare</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Center Area: Divided into 3 columns by two vertical lines */}
+      <main className="flex-1 w-full h-[calc(100vh-40px)] relative overflow-hidden">
+        <ExecutionColumns
+          targets={selectedModels}
+          executions={currentSession?.executions || []}
+          streamMap={streamMap}
+          providers={providers}
+          onUpdateTarget={handleUpdateModel}
+          onInspect={(idx) => setInspectedIndex(idx)}
+          onStop={handleStopSingle}
+          onRetry={handleRetrySingle}
+        />
+
+        {/* Sleek Centered Bottom Prompt Box (OpenCode style) */}
+        <PromptComposer
+          prompt={prompt}
+          onChangePrompt={setPrompt}
+          mode={mode}
+          onChangeMode={setMode}
+          selectedModels={selectedModels}
+          isRunning={isRunning}
+          onRun={handleRun}
+          onCancelAll={handleCancelAll}
+          attachments={attachments}
+          onAddAttachment={(name, size) => setAttachments((prev) => [...prev, { name, size }])}
+          onRemoveAttachment={(name) => setAttachments((prev) => prev.filter((a) => a.name !== name))}
+        />
+      </main>
+
+      {/* Top-Left Slide-out Drawer */}
+      <SidebarDrawer
+        isOpen={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
         onNewSession={handleNewSession}
-        onOpenHistory={() => setShowHistory(true)}
-        onOpenProviders={() => setShowProviders(true)}
+        onSelectSession={handleSelectHistorySession}
         onOpenComparison={() => setShowComparison(true)}
-        onOpenSettings={() => setShowSettings(true)}
-        activeExecutionsCount={activeCount}
-        totalExecutionsCount={selectedModels.length}
         hasCompletedSession={hasCompleted}
-      />
-
-      {/* Area B: Central Shared Prompt Composer */}
-      <PromptComposer
-        prompt={prompt}
-        onChangePrompt={setPrompt}
-        mode={mode}
-        onChangeMode={setMode}
-        selectedModels={selectedModels}
-        onAddModel={handleAddModel}
-        onRemoveModel={handleRemoveModel}
-        onUpdateModel={handleUpdateModel}
         providers={providers}
-        isRunning={isRunning}
-        onRun={handleRun}
-        onCancelAll={handleCancelAll}
-        attachments={attachments}
-        onAddAttachment={(name, size) => setAttachments((prev) => [...prev, { name, size }])}
-        onRemoveAttachment={(name) => setAttachments((prev) => prev.filter((a) => a.name !== name))}
-      />
-
-      {/* Area C: Multi-Column Independent Execution Grid */}
-      <ExecutionColumns
-        targets={selectedModels}
-        executions={currentSession?.executions || []}
-        streamMap={streamMap}
-        providers={providers}
-        onUpdateTarget={handleUpdateModel}
-        onRemoveColumn={handleRemoveModel}
-        onInspect={(idx) => setInspectedIndex(idx)}
-        onStop={handleStopSingle}
-        onRetry={handleRetrySingle}
+        onRefreshProviders={loadProviders}
       />
 
       {/* Column Inspector Modal */}
@@ -313,34 +315,12 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Comparison & Evaluation Dashboard Modal */}
+      {/* Comparison Modal */}
       {showComparison && currentSession && (
         <ComparisonModal
           session={currentSession}
           onClose={() => setShowComparison(false)}
         />
-      )}
-
-      {/* Providers & Key Management Modal */}
-      {showProviders && (
-        <ProvidersModal
-          providers={providers}
-          onRefresh={loadProviders}
-          onClose={() => setShowProviders(false)}
-        />
-      )}
-
-      {/* Session History Drawer */}
-      {showHistory && (
-        <HistoryDrawer
-          onSelectSession={handleSelectHistorySession}
-          onClose={() => setShowHistory(false)}
-        />
-      )}
-
-      {/* Application Settings Modal */}
-      {showSettings && (
-        <SettingsModal onClose={() => setShowSettings(false)} />
       )}
     </div>
   );
