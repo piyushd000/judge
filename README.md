@@ -1,9 +1,8 @@
 # JUDGE — The Authoritative AI Benchmark & Multi-Model Evaluation Harness
 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-blue.svg)](https://opensource.org/licenses/MPL-2.0)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Go 1.27+](https://img.shields.io/badge/backend-Go_1.27%2B-00ADD8.svg)](https://go.dev/)
 [![React 19](https://img.shields.io/badge/frontend-React_19_%7C_Tailwind_v4-indigo.svg)](https://react.dev/)
-[![FastAPI](https://img.shields.io/badge/backend-FastAPI_%2B_Asyncio-009688.svg)](https://fastapi.tiangolo.com/)
 [![Zero Cloud Lock-in](https://img.shields.io/badge/privacy-100%25_Local_&_Encrypted-success.svg)](https://github.com/piyushd000/judge)
 
 > **"One task. Multiple models. Simultaneous execution. Deterministic proof. Objective comparison."**
@@ -196,24 +195,26 @@ Autonomous execution harness where each model operates as an independent agent:
 
 ```
 judge/
-├── backend/
-│   ├── judge/
-│   │   ├── api/               # FastAPI REST & SSE endpoints
-│   │   │   ├── benchmark.py   # Benchmark execution and report export routes
-│   │   │   ├── sessions.py    # Session creation & real-time SSE stream
-│   │   │   └── providers.py   # Provider configuration & connectivity tests
-│   │   ├── benchmarks/        # Industry benchmark engine
-│   │   │   ├── protocols.py   # HumanEval, GSM8K, MMLU, IFEval curated tasks
-│   │   │   ├── verifiers.py   # Deterministic AST, regex, and subprocess verifiers
-│   │   │   ├── runner.py      # Multi-model parallel benchmark executor
-│   │   │   └── reporter.py    # Standalone HTML dashboard & Markdown generator
-│   │   ├── execution/         # Parallel async orchestrator & streaming runner
-│   │   ├── providers/         # Multi-provider adapter implementations
-│   │   ├── agents/            # Mode B ReAct loop, tools, and sandboxing
-│   │   ├── db/                # Local SQLite persistence (aiosqlite)
-│   │   └── security/          # AES-256 Fernet encrypted credential vault
+├── backend-go/                  # Go 1.27 backend (single static binary, zero runtime deps)
+│   ├── main.go                  # HTTP wiring, CORS, routes
+│   └── internal/
+│       ├── api/                 # REST & SSE handlers (sessions, providers, benchmark, ...)
+│       ├── benchmarks/          # Industry benchmark engine
+│       │   ├── protocols.go     # HumanEval, GSM8K, MMLU, IFEval curated tasks
+│       │   ├── verifiers.go     # Deterministic regex + subprocess verifiers
+│       │   ├── runner.go        # Multi-model parallel benchmark executor
+│       │   └── reporter.go      # Standalone HTML dashboard & Markdown generator
+│       ├── execution/           # Parallel orchestrator & per-column streaming runner
+│       ├── providers/           # Multi-provider streaming adapters
+│       ├── agents/              # Mode B ReAct loop, tools, and sandboxing
+│       ├── db/                  # Local SQLite persistence (schema-compatible)
+│       ├── evaluation/          # Metrics comparator, automated checks, AI judge
+│       ├── events/              # SSE event model
+│       ├── keystore/            # Fernet-compatible AES-256 encrypted credential vault
+│       ├── models/              # API schemas (snake_case contract)
+│       └── config/              # Paths & runtime configuration
 │
-├── frontend/                  # React 19 + TypeScript + Tailwind CSS UI
+├── frontend/                    # React 19 + TypeScript + Tailwind CSS UI
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── benchmark/     # One-click Benchmark modal, podium, and traces
@@ -224,9 +225,8 @@ judge/
 │   │   ├── services/          # Typed API client
 │   │   └── types/             # Shared TypeScript schemas
 │
-├── tests/                     # Comprehensive automated test suite
-│   └── backend/               # Pytest tests (benchmarks, agent sandbox, DB, adapters)
-├── scripts/                   # Dev, build, and packaging scripts
+├── legacy/                      # Original Python (FastAPI) backend, kept for reference
+├── scripts/                     # Dev, build, and packaging scripts
 └── README.md
 ```
 
@@ -235,8 +235,9 @@ judge/
 ## Quickstart Guide
 
 ### 1. Prerequisites
-- **Python 3.10+** (recommended: [`uv`](https://docs.astral.sh/uv/))
+- **Go 1.27+**
 - **Node.js 18+** and `npm`
+- `python3` on PATH (only used to sandbox-execute HumanEval unit tests)
 
 ### 2. Installation
 ```bash
@@ -244,12 +245,8 @@ judge/
 git clone https://github.com/piyushd000/judge.git
 cd judge
 
-# Set up Python virtual environment
-uv venv .venv
-source .venv/bin/activate
-
-# Install backend dependencies
-uv pip install -r requirements.txt
+# Build the Go backend (single ~18 MB static binary, no venv / no pip)
+cd backend-go && go build -o judge . && cd ..
 
 # Install frontend dependencies
 cd frontend && npm install && cd ..
@@ -257,8 +254,10 @@ cd frontend && npm install && cd ..
 
 ### 3. Launch Development Server
 ```bash
-# Launch both FastAPI backend (port 8000) and Vite frontend (port 5173)
+# Launch both the Go backend (port 8000) and Vite frontend (port 5173)
 ./scripts/dev.sh
+# or
+python3 run.py
 ```
 
 Navigate to **http://localhost:5173** in your browser.
@@ -267,13 +266,11 @@ Navigate to **http://localhost:5173** in your browser.
 
 ## Automated Testing
 
-Judge maintains a comprehensive test suite covering all verifiers, parallel orchestration, sandboxing, and frontend compilation:
-
 ```bash
-# Run backend pytest suite (all 15 unit and integration tests)
-PYTHONPATH=backend .venv/bin/pytest tests/backend/ -v
+# Backend: vet + build (static binary, no runtime dependencies)
+cd backend-go && go vet ./... && go build -o judge . 
 
-# Run frontend production build & type checks
+# Frontend production build & type checks
 cd frontend && npm run build
 ```
 
@@ -315,7 +312,7 @@ cd frontend && npm run build
 ## Security & Local-First Architecture
 
 1. **Zero External Data Exfiltration**: Evaluation prompts, benchmark results, agent transcripts, and model outputs are stored exclusively in your local SQLite database (`data/judge.db`).
-2. **Encrypted Key Vault**: API keys are encrypted at rest using AES-256 (via Python's `cryptography` Fernet module).
+2. **Encrypted Key Vault**: API keys are encrypted at rest using Fernet-compatible AES-256-CBC + HMAC-SHA256 (keys derived via PBKDF2-HMAC-SHA256); keystores written by the original Python backend remain readable.
 3. **Sandboxed Command Execution**: Mode B agents execute commands within strictly confined directories. Attempts to traverse outside the workspace (`../../`) are blocked and logged.
 
 ---

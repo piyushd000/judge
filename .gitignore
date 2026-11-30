@@ -26,6 +26,10 @@ data/
 *.db
 *.log
 
+# Go backend build artifacts
+backend-go/judge
+backend-go/judge.exe
+
 # OS generated files
 .DS_Store
 Thumbs.db

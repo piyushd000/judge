@@ -1,4 +1,4 @@
-"""Unified Python launcher for Judge."""
+"""Unified Python launcher for Judge (Go backend)."""
 import subprocess
 import sys
 import os
@@ -6,24 +6,28 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.resolve()
-VENV_BIN = ROOT / ".venv" / "bin"
-UVICORN = VENV_BIN / "uvicorn" if (VENV_BIN / "uvicorn").exists() else "uvicorn"
+BINARY = ROOT / "backend-go" / "judge"
+
+
+def build_backend():
+    if BINARY.exists():
+        return
+    print("[0/2] Building Go backend (first run) ...")
+    subprocess.run(["go", "build", "-o", str(BINARY), "."], cwd=str(ROOT / "backend-go"), check=True)
+
 
 def main():
     print("=" * 60)
-    print("  JUDGE — AI Model & Agent Evaluation Harness")
+    print("  JUDGE — AI Model & Agent Evaluation Harness (Go engine)")
     print("=" * 60)
 
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "backend")
+    build_backend()
 
-    # Start FastAPI backend
-    print("[1/2] Starting backend on http://127.0.0.1:8000 ...")
-    backend_proc = subprocess.Popen(
-        [str(UVICORN), "judge.main:app", "--host", "127.0.0.1", "--port", "8000"],
-        env=env,
-        cwd=str(ROOT)
-    )
+    env = os.environ.copy()
+
+    # Start Go backend
+    print("[1/2] Starting Go backend on http://127.0.0.1:8000 ...")
+    backend_proc = subprocess.Popen([str(BINARY)], env=env, cwd=str(ROOT))
 
     time.sleep(1)
 
@@ -43,6 +47,7 @@ def main():
             frontend_proc.terminate()
         except Exception:
             pass
+
 
 if __name__ == "__main__":
     main()
