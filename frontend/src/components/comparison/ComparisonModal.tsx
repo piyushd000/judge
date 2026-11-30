@@ -9,9 +9,10 @@ import { api } from '../../services/api';
 interface ComparisonModalProps {
   session: Session;
   onClose: () => void;
+  onVerdictDecided?: (winnerModelName: string) => void;
 }
 
-export const ComparisonModal: React.FC<ComparisonModalProps> = ({ session, onClose }) => {
+export const ComparisonModal: React.FC<ComparisonModalProps> = ({ session, onClose, onVerdictDecided }) => {
   const [activeTab, setActiveTab] = useState<'table' | 'side-by-side' | 'ai-judge'>('table');
   const [evalData, setEvalData] = useState<any>(null);
   const [_loadingEval, setLoadingEval] = useState(true);
@@ -48,6 +49,11 @@ export const ComparisonModal: React.FC<ComparisonModalProps> = ({ session, onClo
 
   const handlePickWinner = async (executionId: string) => {
     setSelectedWinner(executionId);
+    // Courtroom verdict banner (top-center gavel strike)
+    const winnerExec = session.executions.find((e) => e.id === executionId);
+    if (onVerdictDecided && winnerExec) {
+      onVerdictDecided(winnerExec.provider_id + '/' + winnerExec.model_id);
+    }
     try {
       await api.addEvaluation(session.id, {
         execution_id: executionId,

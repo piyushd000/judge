@@ -1,6 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { Maximize2, RotateCcw, AlertCircle } from 'lucide-react';
 import { Execution, ModelTarget, ProviderStatus } from '../../types';
+import { OrderSeal } from '../branding/CourtGraphics';
 
 interface ColumnCardProps {
   index: number;
@@ -49,6 +50,13 @@ export const ColumnCard: React.FC<ColumnCardProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-text relative group bg-transparent">
+      {/* Order Seal: shown above a model column that completed successfully */}
+      {isCompleted && !isFailed && (
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 flex justify-center pointer-events-none">
+          <OrderSeal />
+        </div>
+      )}
+
       {/* Header: Model Name + Time Taken + Price + Inspect & Retry */}
       <div className="px-5 py-2.5 flex items-center justify-between border-b border-zinc-800/60 select-none bg-[#090b10]">
         {/* Left: Status dot + Model Selector + Time + Price */}

@@ -8,9 +8,10 @@ interface BenchmarkModalProps {
   isOpen: boolean;
   onClose: () => void;
   models: ModelTarget[];
+  onVerdictDecided?: (winnerModelName: string) => void;
 }
 
-export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose, models }) => {
+export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose, models, onVerdictDecided }) => {
   const [level, setLevel] = useState<'quick' | 'standard' | 'frontier'>('quick');
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<any>(null);
@@ -38,6 +39,10 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose,
 
       const data = await res.json();
       setResults(data);
+      // Courtroom verdict banner (top-center gavel strike) for the benchmark winner
+      if (onVerdictDecided && data?.winner_model) {
+        onVerdictDecided(data.winner_model);
+      }
     } catch (e: any) {
       alert(e.message || 'Benchmark error');
     } finally {

@@ -31,3 +31,49 @@
 pre, code {
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
 }
+
+/* ==== Court graphics animations ==== */
+@keyframes gavel-strike {
+  0%   { transform: rotate(-30deg); }
+  38%  { transform: rotate(16deg); }
+  50%  { transform: rotate(10deg); }
+  62%  { transform: rotate(-5deg); }
+  76%  { transform: rotate(3deg); }
+  100% { transform: rotate(-30deg); }
+}
+.gavel-strike {
+  animation: gavel-strike 1.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes scales-sway {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50%      { transform: rotate(2.5deg); }
+}
+.scales-sway {
+  animation: scales-sway 3.2s ease-in-out infinite;
+}
+
+@keyframes order-drop {
+  0%   { opacity: 0; transform: translateY(-10px) scale(0.9); }
+  60%  { opacity: 1; transform: translateY(0) scale(1.05); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.order-drop {
+  animation: order-drop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes verdict-in {
+  0%   { opacity: 0; transform: translate(-50%, -110%); }
+  100% { opacity: 1; transform: translate(-50%, 0); }
+}
+.verdict-in {
+  animation: verdict-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+@keyframes verdict-out {
+  0%   { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -110%); }
+}
+.verdict-out {
+  animation: verdict-out 0.4s ease-in both;
+}

@@ -8,6 +8,7 @@ import { ComparisonModal } from './components/comparison/ComparisonModal';
 import { BenchmarkModal } from './components/benchmark/BenchmarkModal';
 import { Session, ModelTarget, ExecutionMode, ProviderStatus, SSEEvent } from './types';
 import { api } from './services/api';
+import { ScalesOfJustice, GavelEmblem, VerdictOverlay } from './components/branding/CourtGraphics';
 
 const DEFAULT_MODELS: ModelTarget[] = [
   { provider_id: 'mock', model_id: 'judge-mock-fast', column_index: 0 },
@@ -30,6 +31,7 @@ export const App: React.FC = () => {
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
   const [showBenchmark, setShowBenchmark] = useState<boolean>(false);
+  const [verdictWinner, setVerdictWinner] = useState<string | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
 
@@ -257,8 +259,9 @@ export const App: React.FC = () => {
               </span>
             </div>
           ) : (
-            <div className="text-xs text-zinc-600 font-mono tracking-wide">
-              One task • 3 Models • Parallel evaluation
+            <div className="flex items-center gap-3 select-none" title="One task • 3 Models • Parallel evaluation">
+              <ScalesOfJustice sway className="w-7 h-7" />
+              <GavelEmblem className="w-6 h-6 opacity-90" />
             </div>
           )}
         </div>
@@ -349,6 +352,7 @@ export const App: React.FC = () => {
         <ComparisonModal
           session={currentSession}
           onClose={() => setShowComparison(false)}
+          onVerdictDecided={(modelName) => setVerdictWinner(modelName)}
         />
       )}
 
@@ -357,7 +361,11 @@ export const App: React.FC = () => {
         isOpen={showBenchmark}
         onClose={() => setShowBenchmark(false)}
         models={selectedModels}
+        onVerdictDecided={(modelName) => setVerdictWinner(modelName)}
       />
+
+      {/* Courtroom Verdict Banner — pinned to the top-center of the screen only */}
+      <VerdictOverlay winner={verdictWinner} onDone={() => setVerdictWinner(null)} />
     </div>
   );
 };
