@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, Plus, History, Settings, Search, Trash2, 
-  RefreshCw, Eye, EyeOff, ShieldCheck, Sliders, Server, KeyRound, Check, Zap
+  RefreshCw, Eye, EyeOff, ShieldCheck, Sliders, Server, KeyRound, Check, Zap,
+  BarChart3
 } from 'lucide-react';
 import { Session, ProviderStatus } from '../../types';
 import { api } from '../../services/api';
@@ -23,9 +24,9 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onClose,
   onNewSession,
   onSelectSession,
-  onOpenComparison: _onOpenComparison,
+  onOpenComparison,
   onOpenBenchmark,
-  hasCompletedSession: _hasCompletedSession,
+  hasCompletedSession,
   providers,
   onRefreshProviders,
 }) => {
@@ -189,6 +190,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             >
               <Zap className="w-3 h-3 text-indigo-400 fill-current" />
               <span>Run Benchmark Suite</span>
+            </button>
+          )}
+          {onOpenComparison && hasCompletedSession && (
+            <button
+              onClick={() => {
+                onClose();
+                onOpenComparison();
+              }}
+              className="w-full flex items-center justify-center space-x-1.5 py-1.5 rounded-md border border-emerald-700/60 hover:border-emerald-500 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-200 text-xs font-mono transition"
+            >
+              <BarChart3 className="w-3 h-3 text-emerald-400" />
+              <span>Compare Outputs</span>
             </button>
           )}
         </div>

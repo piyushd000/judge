@@ -18,34 +18,54 @@ interface GraphicProps {
 export const ScalesOfJustice: React.FC<GraphicProps> = ({ className = '', sway = false }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
     <defs>
-      <linearGradient id="judgeGold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#fbbf24" />
-        <stop offset="55%" stopColor="#d97706" />
+      <linearGradient id="jGold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#fde68a" />
+        <stop offset="45%" stopColor="#f59e0b" />
         <stop offset="100%" stopColor="#92400e" />
+      </linearGradient>
+      <linearGradient id="jGoldDark" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#d97706" />
+        <stop offset="100%" stopColor="#78350f" />
       </linearGradient>
     </defs>
 
-    {/* Base */}
-    <rect x="21" y="57" width="22" height="3.5" rx="1.5" fill="url(#judgeGold)" />
-    <rect x="26" y="52.5" width="12" height="5" rx="2" fill="url(#judgeGold)" />
+    {/* Soft floor shadow */}
+    <ellipse cx="32" cy="60" rx="15" ry="2.2" fill="#000" opacity="0.45" />
 
-    {/* Pillar */}
-    <rect x="30" y="13" width="4" height="41" rx="1.6" fill="url(#judgeGold)" />
-    <circle cx="32" cy="10" r="3.2" fill="url(#judgeGold)" />
+    {/* Stepped base */}
+    <rect x="19" y="55.5" width="26" height="3.2" rx="1.6" fill="url(#jGoldDark)" />
+    <rect x="23.5" y="51.5" width="17" height="4.4" rx="2" fill="url(#jGold)" />
+    <rect x="24.5" y="51.5" width="15" height="1.4" rx="0.7" fill="#fde68a" opacity="0.35" />
 
-    {/* Beam + chains + pans (sway group) */}
-    <g className={sway ? 'scales-sway' : ''} style={sway ? { transformBox: 'fill-box', transformOrigin: '50% 0%' } : undefined}>
-      <rect x="7" y="11.5" width="50" height="3" rx="1.5" fill="url(#judgeGold)" />
+    {/* Pillar + capital */}
+    <rect x="30.4" y="14" width="3.2" height="38" rx="1.4" fill="url(#jGold)" />
+    <rect x="27.5" y="13" width="9" height="2.6" rx="1.3" fill="url(#jGoldDark)" />
+    <circle cx="32" cy="9.6" r="2.8" fill="url(#jGold)" />
+    <circle cx="32" cy="9.6" r="1" fill="#fde68a" opacity="0.8" />
 
-      {/* Left pan */}
-      <line x1="10" y1="14.5" x2="5" y2="31" stroke="url(#judgeGold)" strokeWidth="1.4" />
-      <line x1="10" y1="14.5" x2="15" y2="31" stroke="url(#judgeGold)" strokeWidth="1.4" />
-      <path d="M2 31 A 8 8 0 0 0 18 31 Z" fill="url(#judgeGold)" opacity="0.92" />
+    {/* Beam + hangers + pans (sway group) */}
+    <g
+      className={sway ? 'scales-sway' : ''}
+      style={sway ? { transformBox: 'fill-box', transformOrigin: '50% 0%' } : undefined}
+    >
+      {/* Beam */}
+      <rect x="6" y="11" width="52" height="2.7" rx="1.35" fill="url(#jGold)" />
+      {/* Beam end knobs + center medallion */}
+      <circle cx="6.6" cy="12.35" r="2.1" fill="url(#jGoldDark)" />
+      <circle cx="57.4" cy="12.35" r="2.1" fill="url(#jGoldDark)" />
+      <circle cx="32" cy="12.35" r="2.3" fill="url(#jGoldDark)" />
 
-      {/* Right pan */}
-      <line x1="54" y1="14.5" x2="49" y2="31" stroke="url(#judgeGold)" strokeWidth="1.4" />
-      <line x1="54" y1="14.5" x2="59" y2="31" stroke="url(#judgeGold)" strokeWidth="1.4" />
-      <path d="M46 31 A 8 8 0 0 0 62 31 Z" fill="url(#judgeGold)" opacity="0.92" />
+      {/* Left pan: chain links + bowl */}
+      <line x1="6.6" y1="14.5" x2="3.2" y2="31.5" stroke="#d97706" strokeWidth="1.2" strokeDasharray="2.4 1.7" />
+      <line x1="6.6" y1="14.5" x2="10.8" y2="31.5" stroke="#d97706" strokeWidth="1.2" strokeDasharray="2.4 1.7" />
+      <line x1="0.6" y1="31.5" x2="13.4" y2="31.5" stroke="#fbbf24" strokeWidth="1.6" />
+      <path d="M0.6 31.5 A 6.4 6.4 0 0 0 13.4 31.5 Z" fill="url(#jGold)" opacity="0.95" />
+
+      {/* Right pan: chain links + bowl */}
+      <line x1="57.4" y1="14.5" x2="53.2" y2="31.5" stroke="#d97706" strokeWidth="1.2" strokeDasharray="2.4 1.7" />
+      <line x1="57.4" y1="14.5" x2="60.8" y2="31.5" stroke="#d97706" strokeWidth="1.2" strokeDasharray="2.4 1.7" />
+      <line x1="50.6" y1="31.5" x2="63.4" y2="31.5" stroke="#fbbf24" strokeWidth="1.6" />
+      <path d="M50.6 31.5 A 6.4 6.4 0 0 0 63.4 31.5 Z" fill="url(#jGold)" opacity="0.95" />
     </g>
   </svg>
 );
@@ -53,36 +73,49 @@ export const ScalesOfJustice: React.FC<GraphicProps> = ({ className = '', sway =
 export const GavelEmblem: React.FC<GraphicProps> = ({ className = '', strike = false }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
     <defs>
-      <linearGradient id="gavelWood" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#a16207" />
-        <stop offset="50%" stopColor="#854d0e" />
+      <linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#b45309" />
+        <stop offset="55%" stopColor="#854d0e" />
         <stop offset="100%" stopColor="#5c3a0a" />
       </linearGradient>
-      <linearGradient id="gavelCap" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#fbbf24" />
+      <linearGradient id="gCap" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#fcd34d" />
         <stop offset="100%" stopColor="#b45309" />
+      </linearGradient>
+      <linearGradient id="gBlock" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#92610f" />
+        <stop offset="100%" stopColor="#5c3a0a" />
       </linearGradient>
     </defs>
 
-    {/* Sound block (strike plate) */}
-    <rect x="12" y="55" width="30" height="4.5" rx="2" fill="url(#gavelWood)" />
-    <rect x="16" y="50.5" width="22" height="5" rx="2" fill="url(#gavelWood)" opacity="0.85" />
+    {/* Soft floor shadow */}
+    <ellipse cx="29" cy="61.5" rx="19" ry="2" fill="#000" opacity="0.45" />
+
+    {/* Sound block (strike plate) with lit top face */}
+    <rect x="14" y="53.5" width="30" height="6" rx="2.2" fill="url(#gBlock)" />
+    <rect x="17" y="49.5" width="24" height="4.5" rx="1.8" fill="url(#gWood)" />
+    <rect x="18.5" y="50.2" width="21" height="1.3" rx="0.65" fill="#fcd34d" opacity="0.35" />
 
     {/* Gavel (animated wrapper for strike) */}
     <g
       className={strike ? 'gavel-strike' : ''}
-      style={strike ? { transformBox: 'fill-box', transformOrigin: '88% 40%' } : undefined}
+      style={strike ? { transformBox: 'fill-box', transformOrigin: '90% 42%' } : undefined}
     >
       <g transform="rotate(-38 30 30)">
-        {/* Handle */}
-        <rect x="31" y="27" width="26" height="6" rx="3" fill="url(#gavelWood)" />
+        {/* Handle with grip cap */}
+        <rect x="31" y="27.2" width="24.5" height="5.6" rx="2.8" fill="url(#gWood)" />
+        <rect x="48" y="26.6" width="8" height="6.8" rx="2.4" fill="url(#gCap)" />
+        <rect x="33" y="28.4" width="14" height="1.2" rx="0.6" fill="#fde68a" opacity="0.3" />
+
         {/* Head barrel */}
-        <rect x="17" y="12" width="15" height="36" rx="6" fill="url(#gavelWood)" />
+        <rect x="16.5" y="12" width="15.5" height="36" rx="6.8" fill="url(#gWood)" />
         {/* Head caps */}
-        <rect x="17" y="12" width="15" height="7" rx="3.5" fill="url(#gavelCap)" />
-        <rect x="17" y="41" width="15" height="7" rx="3.5" fill="url(#gavelCap)" />
-        {/* Handle-end cap */}
-        <circle cx="55" cy="30" r="3" fill="url(#gavelCap)" />
+        <rect x="16.5" y="12" width="15.5" height="7.2" rx="3.6" fill="url(#gCap)" />
+        <rect x="16.5" y="40.8" width="15.5" height="7.2" rx="3.6" fill="url(#gCap)" />
+        {/* Center band where the handle meets */}
+        <rect x="16.5" y="26.6" width="15.5" height="6.8" fill="#78350f" opacity="0.85" />
+        {/* Sheen highlight */}
+        <rect x="18.6" y="14.5" width="2.2" height="31" rx="1.1" fill="#fde68a" opacity="0.28" />
       </g>
     </g>
   </svg>

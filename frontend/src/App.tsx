@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PanelLeft, BarChart3, Zap } from 'lucide-react';
+import { PanelLeft, Zap } from 'lucide-react';
 import { SidebarDrawer } from './components/nav/SidebarDrawer';
 import { PromptComposer } from './components/composer/PromptComposer';
 import { ExecutionColumns } from './components/columns/ExecutionColumns';
@@ -223,10 +223,8 @@ export const App: React.FC = () => {
     currentSession?.executions.some((e) => e.status === 'completed')
   );
 
-  const displayPrompt = currentSession?.prompt || prompt.trim();
-
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans select-none">
+    <div className={`flex flex-col h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans select-none ${verdictWinner ? 'screen-shake' : ''}`}>
       {/* Top Minimal Bar */}
       <header className="h-11 px-4 flex items-center justify-between border-b border-zinc-800/60 z-20 bg-[#090b10]">
         {/* Left: Hamburger Drawer Trigger */}
@@ -244,29 +242,9 @@ export const App: React.FC = () => {
           </span>
         </div>
 
-        {/* Center: Top Prompt Display (Replaces 'One task...' when prompt is entered) */}
-        <div className="flex-1 max-w-2xl mx-4 flex items-center justify-center overflow-hidden">
-          {displayPrompt ? (
-            <div 
-              className="flex items-center space-x-2 px-3 py-1 rounded-md bg-[#12151f] border border-zinc-800/80 text-xs font-mono text-zinc-200 truncate max-w-full shadow-xs"
-              title={displayPrompt}
-            >
-              <span className="text-indigo-400 font-semibold uppercase text-[10px] tracking-wider shrink-0">
-                Prompt:
-              </span>
-              <span className="truncate">
-                {displayPrompt}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 select-none" title="One task • 3 Models • Parallel evaluation">
-              <ScalesOfJustice sway className="w-7 h-7" />
-              <GavelEmblem className="w-6 h-6 opacity-90" />
-            </div>
-          )}
-        </div>
+        {/* Center intentionally empty — the scales & gavel live in the gap below */}
 
-        {/* Right: Benchmark & Quick Compare */}
+        {/* Right: Benchmark (Compare moved to the sidebar drawer) */}
         <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setShowBenchmark(true)}
@@ -276,21 +254,16 @@ export const App: React.FC = () => {
             <Zap className="w-3 h-3 fill-current" />
             <span>Benchmark</span>
           </button>
-
-          {hasCompleted && (
-            <button
-              onClick={() => setShowComparison(true)}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-mono font-medium border border-zinc-700 transition"
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Compare</span>
-            </button>
-          )}
         </div>
       </header>
 
-      {/* Visual Gap separating the Top Prompt from the 3 LLM Models */}
-      <div className="h-3 w-full bg-[#08090d] shrink-0 border-b border-zinc-800/40" />
+      {/* Court Emblem Gap: dedicated space between the top bar and the 3 columns.
+          Only the scales of justice and the gavel live here — no background,
+          no text. The gavel strikes (and the screen shakes) when a verdict lands. */}
+      <div className="h-24 w-full shrink-0 flex items-center justify-center gap-6 bg-[#090b10]">
+        <ScalesOfJustice sway className="w-16 h-16 drop-shadow-[0_4px_12px_rgba(251,191,36,0.18)]" />
+        <GavelEmblem strike={!!verdictWinner} className="w-14 h-14 drop-shadow-[0_4px_12px_rgba(251,191,36,0.15)]" />
+      </div>
 
       {/* Main Center Area: Divided into 3 columns by two vertical lines */}
       <main className="flex-1 w-full relative overflow-hidden flex flex-col">
