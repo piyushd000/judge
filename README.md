@@ -60,7 +60,7 @@ Contributions are welcome!
 
 ## Contact
 
-Have questions, feedback, or ideas? Reach out at **piyushd000@gmail.com**.
+Have questions, feedback, or ideas? Reach out at **piyushdas000@gmail.com**.
 
 ---
 
