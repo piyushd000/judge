@@ -68,9 +68,19 @@ func main() {
 
 	// Benchmark
 	mux.HandleFunc("POST /api/benchmark/run", api.RunBenchmark)
+	mux.HandleFunc("GET /api/benchmark/suites", api.ListCustomSuites)
+	mux.HandleFunc("POST /api/benchmark/suites", api.CreateCustomSuite)
+	mux.HandleFunc("DELETE /api/benchmark/suites/{id}", api.DeleteCustomSuite)
 	mux.HandleFunc("GET /api/benchmark/{run_id}", api.GetBenchmarkResults)
 	mux.HandleFunc("GET /api/benchmark/{run_id}/export/html", api.ExportBenchmarkHTML)
 	mux.HandleFunc("GET /api/benchmark/{run_id}/export/markdown", api.ExportBenchmarkMarkdown)
+
+	// Local Models (Hugging Face / URL)
+	mux.HandleFunc("GET /api/models/local", api.ListLocalModels)
+	mux.HandleFunc("POST /api/models/download", api.DownloadLocalModel)
+	mux.HandleFunc("POST /api/models/local/{id}/start", api.StartLocalModel)
+	mux.HandleFunc("POST /api/models/local/{id}/stop", api.StopLocalModel)
+	mux.HandleFunc("DELETE /api/models/local/{id}", api.DeleteLocalModel)
 
 	log.Println("JUDGE Engine API (Go) listening on http://127.0.0.1:8000")
 	if err := http.ListenAndServe("127.0.0.1:8000", corsMiddleware(mux)); err != nil {

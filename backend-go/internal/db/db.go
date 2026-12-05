@@ -53,6 +53,16 @@ func (d *Database) Close() error {
 	return nil
 }
 
+// Query exposes sql.DB.Query for custom queries.
+func (d *Database) Query(query string, args ...interface{}) (*sql.Rows, error) {
+	return d.conn.Query(query, args...)
+}
+
+// Exec exposes sql.DB.Exec for custom statements.
+func (d *Database) Exec(query string, args ...interface{}) (sql.Result, error) {
+	return d.conn.Exec(query, args...)
+}
+
 // parseTime tolerates both RFC3339 and SQLite CURRENT_TIMESTAMP formats.
 func parseTime(s *string) *time.Time {
 	if s == nil || *s == "" {

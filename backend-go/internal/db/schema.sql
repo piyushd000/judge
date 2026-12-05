@@ -57,3 +57,10 @@ CREATE TABLE IF NOT EXISTS attachments (
 CREATE INDEX IF NOT EXISTS idx_executions_session_id ON executions(session_id);
 CREATE INDEX IF NOT EXISTS idx_execution_events_execution_id ON execution_events(execution_id);
 CREATE INDEX IF NOT EXISTS idx_evaluations_session_id ON evaluations(session_id);
+
+CREATE TABLE IF NOT EXISTS custom_suites (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    tasks_json TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

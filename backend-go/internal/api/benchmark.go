@@ -17,8 +17,10 @@ var (
 // RunBenchmark POST /api/benchmark/run
 func RunBenchmark(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Models []models.ModelTarget `json:"models"`
-		Level  string               `json:"level"`
+		Models      []models.ModelTarget `json:"models"`
+		Level       string               `json:"level"`
+		TargetScore float64              `json:"target_score"`
+		MaxCostUSD  float64              `json:"max_cost_usd"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		apiError(w, 400, "Invalid request body")
@@ -44,7 +46,51 @@ func RunBenchmark(w http.ResponseWriter, r *http.Request) {
 	benchmarkRuns[runID] = results
 	benchmarkRunsMu.Unlock()
 
-	writeJSON(w, 200, results)
+	if req.TargetScore <= 0 {
+		req.TargetScore = 80
+	}
+
+	type modelEval struct {
+		ModelID  string  `json:"model_id"`
+		Score    float64 `json:"score"`
+		CostUSD  float64 `json:"cost_usd"`
+		Passed   bool    `json:"passed"`
+	}
+
+	var evals []modelEval
+	var totalCost float64
+	var bestValueModel string
+	bestValueCost := -1.0
+
+	for _, entry := range results.Rankings {
+		score := entry.OverallScore
+		cost := entry.TotalCost
+		totalCost += cost
+		passed := score >= req.TargetScore
+		evals = append(evals, modelEval{
+			ModelID: entry.ModelID,
+			Score:   score,
+			CostUSD: cost,
+			Passed:  passed,
+		})
+		if passed && (bestValueCost < 0 || cost < bestValueCost) {
+			bestValueCost = cost
+			bestValueModel = entry.ModelID
+		}
+	}
+
+	costCapReached := req.MaxCostUSD > 0 && totalCost >= req.MaxCostUSD
+
+	writeJSON(w, 200, map[string]interface{}{
+		"run_id":           runID,
+		"leaderboard":      results.Rankings,
+		"evaluations":      evals,
+		"target_score":     req.TargetScore,
+		"max_cost_usd":     req.MaxCostUSD,
+		"total_cost_usd":   totalCost,
+		"cost_cap_reached": costCapReached,
+		"best_value_model": bestValueModel,
+	})
 }
 
 // GetBenchmarkResults GET /api/benchmark/{run_id}

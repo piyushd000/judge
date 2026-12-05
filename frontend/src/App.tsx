@@ -6,9 +6,10 @@ import { ExecutionColumns } from './components/columns/ExecutionColumns';
 import { ColumnInspector } from './components/inspector/ColumnInspector';
 import { ComparisonModal } from './components/comparison/ComparisonModal';
 import { BenchmarkModal } from './components/benchmark/BenchmarkModal';
+import { SettingsModal } from './components/settings/SettingsModal';
 import { Session, ModelTarget, ExecutionMode, ProviderStatus, SSEEvent } from './types';
 import { api } from './services/api';
-import { ScalesOfJustice, GavelEmblem, VerdictOverlay } from './components/branding/CourtGraphics';
+import { ScalesOfJustice, VerdictOverlay } from './components/branding/CourtGraphics';
 
 const DEFAULT_MODELS: ModelTarget[] = [
   { provider_id: 'mock', model_id: 'judge-mock-fast', column_index: 0 },
@@ -31,6 +32,7 @@ export const App: React.FC = () => {
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
   const [showBenchmark, setShowBenchmark] = useState<boolean>(false);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
   const [verdictWinner, setVerdictWinner] = useState<string | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -248,7 +250,7 @@ export const App: React.FC = () => {
         <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setShowBenchmark(true)}
-            className="flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-mono font-semibold transition shadow-sm"
+            className="flex items-center space-x-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono font-semibold transition shadow-sm"
             title="Run standardized one-click AI benchmark protocol"
           >
             <Zap className="w-3 h-3 fill-current" />
@@ -257,16 +259,15 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Court Emblem Gap: dedicated space between the top bar and the 3 columns.
-          Only the scales of justice and the gavel live here — no background,
-          no text. The gavel strikes (and the screen shakes) when a verdict lands. */}
-      <div className="h-24 w-full shrink-0 flex items-center justify-center gap-6 bg-[#090b10]">
-        <ScalesOfJustice sway className="w-16 h-16 drop-shadow-[0_4px_12px_rgba(251,191,36,0.18)]" />
-        <GavelEmblem strike={!!verdictWinner} className="w-14 h-14 drop-shadow-[0_4px_12px_rgba(251,191,36,0.15)]" />
-      </div>
-
       {/* Main Center Area: Divided into 3 columns by two vertical lines */}
       <main className="flex-1 w-full relative overflow-hidden flex flex-col">
+        {/* Background Scales Watermark */}
+        <div className="pointer-events-none fixed inset-0 flex items-center justify-center z-0">
+          <ScalesOfJustice
+            sway
+            className="w-[min(85vw,85vh)] h-[min(85vw,85vh)] opacity-[0.09] drop-shadow-[0_0_64px_rgba(251,191,36,0.22)]"
+          />
+        </div>
         <ExecutionColumns
           targets={selectedModels}
           executions={currentSession?.executions || []}
@@ -305,7 +306,18 @@ export const App: React.FC = () => {
           setIsDrawerOpen(false);
           setShowBenchmark(true);
         }}
+        onOpenSettings={() => {
+          setIsDrawerOpen(false);
+          setShowSettings(true);
+        }}
         hasCompletedSession={hasCompleted}
+        providers={providers}
+        onRefreshProviders={loadProviders}
+      />
+
+      <SettingsModal
+        isOpen={showSettings}
+        onClose={() => setShowSettings(false)}
         providers={providers}
         onRefreshProviders={loadProviders}
       />
