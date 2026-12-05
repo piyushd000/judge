@@ -8,32 +8,59 @@
 
 ---
 
-## What Judge Does
+## Why Judge AI Benchmark?
 
-- **Side-by-Side Comparison**: Run your prompt across 3 models simultaneously and compare outputs in real time.
-- **Automated Benchmark Suites**: Test models on `Quick`, `Standard`, `Frontier`, or your own **Custom Suites** with a **Target Score** (`PASS`/`FAIL` + `Best Value`) and **Max Cost ($)** guardrail.
-- **Human-in-the-Loop Verdict**: Review automated scores and outputs, then approve the winning model.
-- **Local & Cloud Models**: Connect OpenAI, Anthropic, Gemini, OpenRouter, or download any Hugging Face / GGUF model URL and run it locally with `llama-server`.
-- **Detailed Reports**: Export full HTML and Markdown benchmark reports with methodology, leaderboard, and verification proofs.
+Choosing an AI model shouldn't rely on generic marketing leaderboards. Every task—coding, reasoning, math, or structured output—behaves differently depending on the model, quantization, and latency/cost budget. **Judge AI Benchmark** lets you test models side-by-side on *your* prompts and standardized suites, backed by deterministic verifiers and human approval.
 
 ---
 
-## Quick Start
+## How to Use It
 
-### 1. Backend (Go)
-```bash
-cd backend-go
-go run .
-```
+1. **Start the Backend & Frontend**:
+   ```bash
+   # Terminal 1 — Go Backend
+   cd backend-go && go run .
 
-### 2. Frontend (React + Vite)
-```bash
-cd frontend
-npm install
-npm run dev
-```
+   # Terminal 2 — React Frontend
+   cd frontend && npm install && npm run dev
+   ```
+2. **Open `http://localhost:5173/`**.
+3. **Configure Models**: Open **Settings** from the sidebar to add API keys (OpenAI, Anthropic, Gemini, OpenRouter) or paste a Hugging Face / GGUF URL to download and run a model locally via `llama-server`.
+4. **Compare Side-by-Side**: Enter a prompt and watch 3 models stream their answers simultaneously, then rank/approve the winner.
+5. **Run Automated Benchmarks**: Click **Benchmark**, pick `Quick`, `Standard`, `Frontier`, or a **Custom Suite**, set your **Target Score (%)** and **Max Cost ($)**, and export the full HTML or Markdown report.
 
-Open **http://localhost:5173/** in your browser.
+---
+
+## Screenshots
+
+### Main Benchmarker View
+![Main Benchmarker View](docs/screenshots/main-view.png)
+
+### 3-Model Side-by-Side Comparison
+![3-Model Comparison](docs/screenshots/three-models.png)
+
+### Benchmark Suite Modal
+![Benchmark Modal](docs/screenshots/benchmark-modal.png)
+
+### Settings & Local Model Downloads
+![Settings Modal](docs/screenshots/settings-modal.png)
+
+---
+
+## How to Contribute
+
+Contributions are welcome!
+1. Fork the repository and create a feature branch (`git checkout -b feat/your-feature`).
+2. Make your changes and verify both builds pass:
+   - `cd backend-go && go build ./...`
+   - `cd frontend && npm run build`
+3. Open a Pull Request describing what you changed and why. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+---
+
+## Contact
+
+Have questions, feedback, or ideas? Reach out at **piyushd000@gmail.com**.
 
 ---
 
