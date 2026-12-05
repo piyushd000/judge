@@ -234,7 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
               <button
                 onClick={handleDownloadModel}
-                className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500"
+                className="rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-zinc-900 hover:bg-zinc-200"
               >
                 Download
               </button>

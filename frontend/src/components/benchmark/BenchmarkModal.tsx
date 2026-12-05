@@ -109,7 +109,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
             <label className="text-xs font-medium text-zinc-400">Suite</label>
             <button
               onClick={() => setShowNewSuite(!showNewSuite)}
-              className="inline-flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300"
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-200 hover:text-white"
             >
               <Plus className="h-3 w-3" />
               Custom
@@ -138,7 +138,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
                   onClick={() => setLevel(s.id)}
                   className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
                     level === s.id
-                      ? 'border-blue-500 bg-blue-500/20 text-blue-300'
+                      ? 'border-zinc-100 bg-zinc-100 text-zinc-900'
                       : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700'
                   }`}
                 >
@@ -169,7 +169,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
               />
               <button
                 onClick={handleCreateSuite}
-                className="w-full rounded bg-blue-600 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+                className="w-full rounded bg-zinc-100 py-1.5 text-xs font-medium text-zinc-900 hover:bg-zinc-200"
               >
                 Save Suite
               </button>
@@ -207,7 +207,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
               step={5}
               value={targetScore}
               onChange={(e) => setTargetScore(parseInt(e.target.value, 10))}
-              className="w-full accent-blue-500"
+              className="w-full accent-zinc-100"
             />
           </div>
           <div>
@@ -229,7 +229,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
         <button
           onClick={handleStart}
           disabled={running || models.length === 0}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-200 disabled:opacity-50"
         >
           <Zap className="h-4 w-4" />
           {running ? 'Running...' : 'Run Benchmark'}
@@ -265,7 +265,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
                       {passed ? 'PASS' : 'FAIL'}
                     </span>
                     {isBestValue && (
-                      <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                      <span className="rounded bg-zinc-100/20 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-100">
                         Best Value
                       </span>
                     )}
@@ -288,6 +288,25 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({
                 </div>
               );
             })}
+            {results?.run_id && (
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <a
+                  href={`/api/benchmark/${results.run_id}/export/html`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800"
+                >
+                  View Report (HTML)
+                </a>
+                <a
+                  href={`/api/benchmark/${results.run_id}/export/markdown`}
+                  download
+                  className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800"
+                >
+                  Download Markdown
+                </a>
+              </div>
+            )}
           </div>
         )}
       </div>

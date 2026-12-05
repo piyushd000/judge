@@ -195,6 +195,15 @@ func (Reporter) GenerateMarkdownReport(r *RunResult) string {
 	fmt.Fprintf(&md, "**Winner:** 🏆 **%s**  \n", winner)
 	fmt.Fprintf(&md, "**Timestamp:** %s  \n\n", dateStr)
 
+	md.WriteString("## Methodology & Scoring Logic\n\n")
+	md.WriteString("1. **Execution**: Every model is evaluated concurrently on the same standardized task suite (`Quick`, `Standard`, or `Frontier`).\n")
+	md.WriteString("2. **Deterministic Verifiers**:\n")
+	md.WriteString("   - **HumanEval (Code)**: Executes generated code against unit-test assertions (`Pass@1`).\n")
+	md.WriteString("   - **GSM8K (Math)**: Extracts final numeric answer and checks exact match.\n")
+	md.WriteString("   - **MMLU (Knowledge)**: Validates multiple-choice answer key.\n")
+	md.WriteString("   - **IFEval (Constraints)**: Verifies structural/formatting constraints.\n")
+	md.WriteString("3. **Composite Score & Ranking**: `Composite = (PassedCount / TotalCount) * 100`. Ties are broken by throughput (`tok/s`) and total cost (`USD`).\n\n")
+
 	md.WriteString("## Leaderboard & Domain Score Breakdown\n\n")
 	md.WriteString("| Rank | Model | Composite | HumanEval (Pass@1) | GSM8K (Math) | MMLU (Knowledge) | IFEval (Constraints) | Speed (tok/s) | Total Cost |\n")
 	md.WriteString("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")

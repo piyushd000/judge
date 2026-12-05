@@ -11,11 +11,7 @@ import { Session, ModelTarget, ExecutionMode, ProviderStatus, SSEEvent } from '.
 import { api } from './services/api';
 import { ScalesOfJustice, VerdictOverlay } from './components/branding/CourtGraphics';
 
-const DEFAULT_MODELS: ModelTarget[] = [
-  { provider_id: 'mock', model_id: 'judge-mock-fast', column_index: 0 },
-  { provider_id: 'mock', model_id: 'judge-mock-reasoner', column_index: 1 },
-  { provider_id: 'mock', model_id: 'judge-mock-coder', column_index: 2 },
-];
+const DEFAULT_MODELS: ModelTarget[] = [];
 
 export const App: React.FC = () => {
   const [prompt, setPrompt] = useState<string>('');
@@ -239,6 +235,7 @@ export const App: React.FC = () => {
             <PanelLeft className="w-4 h-4" />
           </button>
 
+          <ScalesOfJustice className="w-5 h-5" />
           <span className="text-xs font-bold font-mono tracking-tight text-zinc-300">
             JUDGE
           </span>
@@ -250,7 +247,7 @@ export const App: React.FC = () => {
         <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setShowBenchmark(true)}
-            className="flex items-center space-x-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono font-semibold transition shadow-sm"
+            className="flex items-center space-x-1 px-2.5 py-1 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-xs font-mono font-semibold transition shadow-sm"
             title="Run standardized one-click AI benchmark protocol"
           >
             <Zap className="w-3 h-3 fill-current" />
@@ -268,6 +265,13 @@ export const App: React.FC = () => {
             className="w-[min(85vw,85vh)] h-[min(85vw,85vh)] opacity-[0.09] drop-shadow-[0_0_64px_rgba(251,191,36,0.22)]"
           />
         </div>
+        {currentSession?.prompt && (
+          <div className="relative z-10 mx-auto max-w-3xl px-4 pt-3 pb-1 text-center">
+            <div className="inline-block rounded-lg border border-zinc-700/70 bg-zinc-900/80 px-4 py-1.5 text-xs text-zinc-200">
+              {currentSession.prompt}
+            </div>
+          </div>
+        )}
         <ExecutionColumns
           targets={selectedModels}
           executions={currentSession?.executions || []}

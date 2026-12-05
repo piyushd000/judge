@@ -82,6 +82,11 @@ func main() {
 	mux.HandleFunc("POST /api/models/local/{id}/stop", api.StopLocalModel)
 	mux.HandleFunc("DELETE /api/models/local/{id}", api.DeleteLocalModel)
 
+	// Judge AI Tools
+	mux.HandleFunc("POST /api/tools/report", api.ToolGenerateJudgeReport)
+	mux.HandleFunc("POST /api/tools/benchmark", api.ToolRunBenchmark)
+	mux.HandleFunc("POST /api/tools/command", api.ToolRunCommand)
+
 	log.Println("JUDGE Engine API (Go) listening on http://127.0.0.1:8000")
 	if err := http.ListenAndServe("127.0.0.1:8000", corsMiddleware(mux)); err != nil {
 		log.Fatalf("server error: %v", err)
