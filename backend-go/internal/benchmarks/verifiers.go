@@ -19,7 +19,7 @@ import (
 // Verifier provides deterministic, programmatic verification for benchmark tasks.
 type Verifier struct{}
 
-var codeBlockRe = regexp.MustCompile("(?s)```(?:python)?\\s*(.*?)\\s*```")
+var codeBlockRe = regexp.MustCompile("(?s)```[a-zA-Z0-9]*\\s*(.*?)\\s*```")
 var gsm8kHashRe = regexp.MustCompile(`####\s*([$]?\s*[-+]?[0-9,]*\.?[0-9]+)`)
 var numberRe = regexp.MustCompile(`[-+]?[0-9,]*\.?[0-9]+`)
 var wordRe = regexp.MustCompile(`\b\w+\b`)
@@ -229,7 +229,7 @@ func lastMMLULetter(text string) string {
 	// after the answer ("answer is C. Option A is incorrect") cannot flip it.
 	// Option/choice mentions come before bold/lone letters so a vertical option
 	// list ("A\nB\nC\nD") cannot hijack the grade.
-	for _, re := range []*regexp.Regexp{explicitAnswerRe, answerLetterRe, boldLetterRe, loneLetterRe} {
+	for _, re := range []*regexp.Regexp{explicitAnswerRe, answerLetterRe, parenLetterRe, boldLetterRe, loneLetterRe} {
 		if v := pick(re, 1, true); v != "" {
 			return strings.ToUpper(v)
 		}
@@ -281,7 +281,8 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 		}
 	}
 
-	if toBool(rules["raw_json"]) {
+	// required_keys implies a JSON check even if raw_json wasn't set explicitly.
+	if toBool(rules["raw_json"]) || rules["required_keys"] != nil {
 		var parsed map[string]interface{}
 		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 			return false, fmt.Sprintf("Constraint violated: Output is not raw JSON (%v)", err)

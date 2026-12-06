@@ -94,6 +94,25 @@ func TestIFEvalWordCountWhitespace(t *testing.T) {
 	}
 }
 
+// "Answer: (C)" must be graded.
+func TestMMLUParenthesizedAnswer(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyMMLU("Answer: (C)", "C")
+	if !ok {
+		t.Fatalf("expected C for parenthesized answer, got: %s", proof)
+	}
+}
+
+// ```py fenced code must be extracted without the language tag.
+func TestHumanEvalPyFence(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyHumanEval("```py\ndef add(a, b):\n    return a + b\n```",
+		"def check(candidate):\n    assert candidate(1, 2) == 3\ncheck(add)\n")
+	if !ok {
+		t.Fatalf("expected pass for py-fenced code, got: %s", proof)
+	}
+}
+
 // iifeval sentence_count must still work.
 func TestIFEvalSentenceCount(t *testing.T) {
 	v := Verifier{}
