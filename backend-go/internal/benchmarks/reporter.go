@@ -101,8 +101,7 @@ func (Reporter) GenerateHTMLReport(r *RunResult) string {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>JUDGE AI Benchmark Report — %s</title>
-	<style>
+	<title>JUDGE AI Benchmark Report — %s</title>	<style>
 		body {
 			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 			background-color: #08090d;
@@ -177,8 +176,9 @@ func (Reporter) GenerateHTMLReport(r *RunResult) string {
 	</div>
 </body>
 </html>`,
-		runID[:min(8, len(runID))], runID, level, totalTasks, dateStr,
-		winner, elapsed, len(r.Rankings),
+		html.EscapeString(runID[:min(8, len(runID))]), html.EscapeString(runID),
+		html.EscapeString(level), totalTasks, dateStr,
+		html.EscapeString(winner), elapsed, len(r.Rankings),
 		rows.String(), proofs.String())
 }
 
@@ -209,8 +209,10 @@ func (Reporter) GenerateMarkdownReport(r *RunResult) string {
 	md.WriteString("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
 
 	for idx, rk := range r.Rankings {
+		modelCell := strings.ReplaceAll(rk.ModelID, "|", "\\|")
+		providerCell := strings.ReplaceAll(rk.ProviderID, "|", "\\|")
 		fmt.Fprintf(&md, "| %s | **%s** (%s) | **%.1f%%** | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.1f | $%.4f |\n",
-			rankBadge(idx), rk.ModelID, rk.ProviderID, rk.OverallScore,
+			rankBadge(idx), modelCell, providerCell, rk.OverallScore,
 			rk.DomainScores["humaneval"], rk.DomainScores["gsm8k"],
 			rk.DomainScores["mmlu"], rk.DomainScores["ifeval"],
 			rk.SpeedTokensPerSec, rk.TotalCost)
@@ -225,9 +227,9 @@ func (Reporter) GenerateMarkdownReport(r *RunResult) string {
 			}
 			fmt.Fprintf(&md, "### %s %s\n", badge, t.Title)
 			fmt.Fprintf(&md, "- **Protocol:** %s\n", strings.ToUpper(t.Protocol))
-			fmt.Fprintf(&md, "- **Verification Proof:** `%s`\n", t.Proof)
+			fmt.Fprintf(&md, "- **Verification Proof:** `%s`\n", strings.ReplaceAll(t.Proof, "`", "'"))
 			fmt.Fprintf(&md, "- **Duration:** %.2fms\n\n", t.DurationMs)
-			fmt.Fprintf(&md, "```\n%s\n```\n\n", t.Output)
+			fmt.Fprintf(&md, "~~~\n%s\n~~~\n\n", t.Output)
 		}
 	}
 

@@ -1,6 +1,9 @@
 package benchmarks
 
 import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 // Verifier provides deterministic, programmatic verification for benchmark tasks.
@@ -19,54 +24,128 @@ var gsm8kHashRe = regexp.MustCompile(`####\s*([$]?\s*[-+]?[0-9,]*\.?[0-9]+)`)
 var numberRe = regexp.MustCompile(`[-+]?[0-9,]*\.?[0-9]+`)
 var wordRe = regexp.MustCompile(`\b\w+\b`)
 var digitRe = regexp.MustCompile(`\d`)
-var mmluPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:answer|option|choice)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`),
-	regexp.MustCompile(`\b([A-D])\)`),
-	regexp.MustCompile(`\*\*([A-D])\*\*`),
-	regexp.MustCompile(`(?m)^\s*([A-D])\s*$`),
-}
+var answerLetterRe = regexp.MustCompile(`(?i)(?:answer|option|choice)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
+var boldLetterRe = regexp.MustCompile(`\*\*([A-D])\*\*`)
+var parenLetterRe = regexp.MustCompile(`\b([A-D])\)`)
+var loneLetterRe = regexp.MustCompile(`(?m)^\s*([A-D])\s*$`)
+
+// verifierBwrap returns bubblewrap if it exists and works on this machine.
+var verifierBwrap = sync.OnceValue(func() string {
+	p, err := exec.LookPath("bwrap")
+	if err != nil {
+		return ""
+	}
+	probe := exec.Command(p, "--die-with-parent", "--ro-bind", "/", "/", "true")
+	if err := probe.Run(); err != nil {
+		return ""
+	}
+	return p
+})
 
 // VerifyHumanEval extracts Python code from the response and runs it against
-// the task's test assertions in a sandboxed python3 subprocess.
+// the task's test assertions in an isolated subprocess.
+//
+// Isolation: no network, read-only system dirs, only the temp dir writable
+// (bubblewrap when available), scrubbed environment (no API keys) and CPU/
+// memory limits. A pass requires the sentinel printed AFTER the assertions,
+// so candidate code calling sys.exit(0) cannot fake success.
 func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
-	var codeToTest string
-	if m := codeBlockRe.FindStringSubmatch(responseText); m != nil {
-		codeToTest = m[1]
-	} else {
+	codeToTest := extractLastCodeBlock(responseText)
+	if codeToTest == "" {
 		codeToTest = responseText
 	}
-	fullScript := codeToTest + "\n\n" + testCode + "\n"
 
-	tmpFile, err := os.CreateTemp("", "judge_humaneval_*.py")
+	tok := make([]byte, 8)
+	if _, err := rand.Read(tok); err != nil {
+		return false, "Execution error: " + err.Error()
+	}
+	sentinel := "__JUDGE_PASS_" + hex.EncodeToString(tok) + "__"
+
+	fullScript := codeToTest + "\n\n" + testCode + "\n\nprint('" + sentinel + "')\n"
+
+	dir, err := os.MkdirTemp("", "judge_humaneval_*")
 	if err != nil {
 		return false, "Execution error: " + err.Error()
 	}
-	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmpFile.WriteString(fullScript); err != nil {
-		tmpFile.Close()
+	defer os.RemoveAll(dir)
+	script := filepath.Join(dir, "solution_test.py")
+	if err := os.WriteFile(script, []byte(fullScript), 0o644); err != nil {
 		return false, "Execution error: " + err.Error()
 	}
-	tmpFile.Close()
 
-	ctx, cancel := timeoutContext(6 * timeSecondsConst())
+	ctx, cancel := timeoutContext(verifierTimeout)
 	defer cancel()
-	proc := exec.CommandContext(ctx, "python3", tmpPath)
-	var stderr strings.Builder
+
+	// ulimit wrapper protects the host from memory/cpu exhaustion.
+	const runScript = `ulimit -v 1048576 2>/dev/null; ulimit -t 30 2>/dev/null; exec python3 -I -B "$0"`
+	env := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir, "LANG=C.UTF-8", "TMPDIR=" + dir}
+
+	var proc *exec.Cmd
+	if bwrap := verifierBwrap(); bwrap != "" {
+		args := []string{
+			"--die-with-parent", "--unshare-net", "--unshare-pid",
+			"--ro-bind", "/usr", "/usr",
+			"--ro-bind", "/bin", "/bin",
+			"--ro-bind", "/lib", "/lib",
+			"--ro-bind-try", "/lib64", "/lib64",
+			"--ro-bind-try", "/usr/local", "/usr/local",
+			"--proc", "/proc",
+			"--dev", "/dev",
+			"--tmpfs", "/tmp",
+			"--bind", dir, "/work",
+			"--chdir", "/work",
+			"bash", "--noprofile", "--norc", "-c", runScript, "/work/solution_test.py",
+		}
+		proc = exec.CommandContext(ctx, bwrap, args...)
+	} else {
+		proc = exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", runScript, script)
+	}
+	proc.Dir = dir
+	proc.Env = env
+
+	var stdout, stderr bytes.Buffer
+	proc.Stdout = &stdout
 	proc.Stderr = &stderr
 
 	err = proc.Run()
 	if ctx.Err() != nil {
 		return false, "Execution timed out (possible infinite loop)"
 	}
-	if err == nil {
+	if err == nil && strings.Contains(stdout.String(), sentinel) {
 		return true, "Unit tests passed: All assertions verified."
 	}
 	msg := stderr.String()
-	if len(msg) > 300 {
-		msg = msg[:300]
+	if msg == "" {
+		msg = stdout.String()
 	}
-	return false, "Unit test failed: " + strings.TrimSpace(msg)
+	msg = strings.TrimSpace(msg)
+	if len(msg) > 300 {
+		msg = truncateUTF8(msg, 300)
+	}
+	if err == nil {
+		return false, "Unit tests did not run to completion (assertions skipped): " + msg
+	}
+	return false, "Unit test failed: " + msg
+}
+
+// extractLastCodeBlock returns the last fenced block that looks like Python
+// code (models often show a draft and then a corrected version last).
+func extractLastCodeBlock(text string) string {
+	matches := codeBlockRe.FindAllStringSubmatch(text, -1)
+	best := ""
+	for _, m := range matches {
+		candidate := strings.TrimSpace(m[1])
+		if candidate == "" {
+			continue
+		}
+		if strings.Contains(candidate, "def ") || strings.Contains(candidate, "class ") || strings.Contains(candidate, "import ") {
+			best = candidate
+		}
+	}
+	if best == "" && len(matches) > 0 {
+		best = strings.TrimSpace(matches[len(matches)-1][1])
+	}
+	return best
 }
 
 // VerifyGSM8K extracts and normalizes the final numeric answer.
@@ -81,37 +160,69 @@ func (Verifier) VerifyGSM8K(responseText string, expected float64) (bool, string
 		}
 	}
 
-	nums := numberRe.FindAllString(responseText, -1)
-	if len(nums) > 0 {
-		last := strings.ReplaceAll(nums[len(nums)-1], ",", "")
-		if val, err := strconv.ParseFloat(last, 64); err == nil {
-			if abs(val-expected) < 0.05 {
-				return true, fmt.Sprintf("Found matching numeric result: %v", val)
-			}
-			return false, fmt.Sprintf("Final number %v != expected %v", val, expected)
+	// Prefer the last number on the final non-empty line (answers usually end
+	// the response); fall back to the last number anywhere.
+	check := func(nums []string) (bool, string, bool) {
+		if len(nums) == 0 {
+			return false, "", false
 		}
+		last := strings.ReplaceAll(nums[len(nums)-1], ",", "")
+		val, err := strconv.ParseFloat(last, 64)
+		if err != nil {
+			return false, "", false
+		}
+		if abs(val-expected) < 0.05 {
+			return true, fmt.Sprintf("Found matching numeric result: %v", val), true
+		}
+		return false, fmt.Sprintf("Final number %v != expected %v", val, expected), true
+	}
+	if lines := nonEmptyLines(responseText); len(lines) > 0 {
+		if ok, msg, found := check(numberRe.FindAllString(lines[len(lines)-1], -1)); found {
+			return ok, msg
+		}
+	}
+	if ok, msg, found := check(numberRe.FindAllString(responseText, -1)); found {
+		return ok, msg
 	}
 	return false, fmt.Sprintf("Could not extract numeric answer matching %v", expected)
 }
 
-// VerifyMMLU verifies the selected multiple-choice letter (A-D).
+// VerifyMMLU verifies the selected multiple-choice letter (A-D). The LAST
+// explicit answer wins, so restating the option list earlier does not flip
+// the grade.
 func (Verifier) VerifyMMLU(responseText, expectedLetter string) (bool, string) {
 	clean := strings.TrimSpace(responseText)
 	expected := strings.ToUpper(expectedLetter)
 
-	for _, pat := range mmluPatterns {
-		if m := pat.FindStringSubmatch(clean); m != nil {
-			chosen := strings.ToUpper(m[1])
-			if chosen == expected {
-				return true, fmt.Sprintf("Correct choice selected: %s", chosen)
+	chosen := lastMMLULetter(clean)
+	if chosen == "" {
+		return false, fmt.Sprintf("Could not determine choice; expected %s", expected)
+	}
+	if chosen == expected {
+		return true, fmt.Sprintf("Correct choice selected: %s", chosen)
+	}
+	return false, fmt.Sprintf("Selected %s, expected %s", chosen, expected)
+}
+
+func lastMMLULetter(text string) string {
+	pick := func(re *regexp.Regexp, idx int, trim bool) string {
+		found := ""
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if idx < len(m) && strings.TrimSpace(m[idx]) != "" {
+				found = m[idx]
 			}
-			return false, fmt.Sprintf("Selected %s, expected %s", chosen, expected)
+		}
+		if trim {
+			found = strings.TrimSpace(found)
+		}
+		return found
+	}
+	for _, re := range []*regexp.Regexp{answerLetterRe, boldLetterRe, parenLetterRe, loneLetterRe} {
+		if v := pick(re, 1, true); v != "" {
+			return strings.ToUpper(v)
 		}
 	}
-	if strings.HasPrefix(clean, expected) || strings.HasSuffix(clean, expected) {
-		return true, fmt.Sprintf("Choice matched: %s", expected)
-	}
-	return false, fmt.Sprintf("Could not determine choice; expected %s", expected)
+	return ""
 }
 
 // VerifyIFEval verifies strict formatting, structural and negative constraints.
@@ -163,8 +274,17 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 			return false, fmt.Sprintf("Constraint violated: Output is not raw JSON (%v)", err)
 		}
-		if reqKeys, ok := rules["required_keys"].([]interface{}); ok {
-			for _, k := range reqKeys {
+		// required_keys may be []string (built in code) or []interface{}
+		// (decoded from JSON); support both so the constraint actually runs.
+		switch keys := rules["required_keys"].(type) {
+		case []string:
+			for _, k := range keys {
+				if _, present := parsed[k]; !present {
+					return false, fmt.Sprintf("JSON missing required key '%s'", k)
+				}
+			}
+		case []interface{}:
+			for _, k := range keys {
 				key := fmt.Sprintf("%v", k)
 				if _, present := parsed[key]; !present {
 					return false, fmt.Sprintf("JSON missing required key '%s'", key)
@@ -249,7 +369,12 @@ func splitSentences(text string) []string {
 	return out
 }
 
-func tempDir() string {
-	d, _ := filepath.EvalSymlinks(os.TempDir())
-	return d
+func truncateUTF8(s string, n int) string {
+	if len(s) > n {
+		s = s[:n]
+		for len(s) > 0 && !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+	}
+	return s
 }

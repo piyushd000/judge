@@ -66,3 +66,13 @@ func (e *HTTPError) Error() string {
 func newHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout}
 }
+
+// newStreamHTTPClient is used for SSE streams: no total deadline (a long
+// completion must not be cut off at 120s); cancellation comes from the request
+// context, and ResponseHeaderTimeout still fails fast on dead endpoints.
+func newStreamHTTPClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		ResponseHeaderTimeout: 60 * time.Second,
+		IdleConnTimeout:       120 * time.Second,
+	}}
+}

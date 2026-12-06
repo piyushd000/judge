@@ -33,6 +33,16 @@ export const App: React.FC = () => {
 
   const eventSourceRef = useRef<EventSource | null>(null);
 
+  // Close any open event stream when the app unmounts.
+  useEffect(() => {
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     loadProviders();
   }, []);
@@ -200,6 +210,13 @@ export const App: React.FC = () => {
   };
 
   const handleSelectHistorySession = (session: Session) => {
+    // Close the live stream so events from a running session never get mixed
+    // into the history session being viewed.
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    setIsRunning(false);
     setCurrentSession(session);
     setPrompt(session.prompt);
     setMode(session.mode);

@@ -1,18 +1,75 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 
 	"judge/internal/benchmarks"
+	"judge/internal/db"
 	"judge/internal/models"
 )
 
-// Benchmark runs are stored in memory (same as the Python version).
+// Benchmark runs are stored in memory (same as the Python version), bounded to
+// the most recent maxBenchmarkRuns entries.
+const maxBenchmarkRuns = 20
+
 var (
 	benchmarkRunsMu sync.RWMutex
 	benchmarkRuns   = map[string]*benchmarks.RunResult{}
 )
+
+// resolveBenchmarkTasks maps a built-in level or a custom suite id to tasks.
+func resolveBenchmarkTasks(level string) ([]*benchmarks.Task, error) {
+	lvl := strings.ToLower(strings.TrimSpace(level))
+	switch lvl {
+	case "", "quick", "standard", "frontier":
+		return benchmarks.GetTasksForLevel(lvl), nil
+	}
+	var tasksJSON string
+	if err := db.DB.QueryRow(`SELECT tasks_json FROM custom_suites WHERE id = ?`, level).Scan(&tasksJSON); err != nil {
+		return nil, fmt.Errorf("unknown benchmark level or suite id: %s", level)
+	}
+	var custom []CustomTask
+	if err := json.Unmarshal([]byte(tasksJSON), &custom); err != nil || len(custom) == 0 {
+		return nil, fmt.Errorf("custom suite %s has no valid tasks", level)
+	}
+	out := make([]*benchmarks.Task, 0, len(custom))
+	for i, t := range custom {
+		out = append(out, &benchmarks.Task{
+			ID:             fmt.Sprintf("custom-%02d", i+1),
+			Protocol:       "custom",
+			Title:          fmt.Sprintf("Custom task %d", i+1),
+			Difficulty:     "custom",
+			Prompt:         t.Prompt,
+			ExpectedAnswer: t.Expected,
+		})
+	}
+	return out, nil
+}
+
+// storeRun inserts a run and evicts the oldest entries beyond the cap.
+func storeRun(runID string, results *benchmarks.RunResult) {
+	benchmarkRunsMu.Lock()
+	defer benchmarkRunsMu.Unlock()
+	benchmarkRuns[runID] = results
+	for len(benchmarkRuns) > maxBenchmarkRuns {
+		oldestID := ""
+		oldest := results.Timestamp
+		for id, r := range benchmarkRuns {
+			if r.Timestamp < oldest {
+				oldest = r.Timestamp
+				oldestID = id
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(benchmarkRuns, oldestID)
+	}
+}
 
 // RunBenchmark POST /api/benchmark/run
 func RunBenchmark(w http.ResponseWriter, r *http.Request) {
@@ -30,31 +87,39 @@ func RunBenchmark(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "At least one model is required to benchmark")
 		return
 	}
-	if req.Level == "" {
+	if strings.TrimSpace(req.Level) == "" {
 		req.Level = "quick"
+	}
+
+	tasks, err := resolveBenchmarkTasks(req.Level)
+	if err != nil {
+		apiError(w, 400, err.Error())
+		return
+	}
+	if len(tasks) == 0 {
+		apiError(w, 400, "No tasks resolved for the requested benchmark")
+		return
 	}
 
 	runID := newUUID()
 	runner := benchmarks.NewRunner(runID)
-	results, err := runner.ExecuteBenchmark(req.Models, req.Level, nil)
+	results, err := runner.ExecuteBenchmarkTasks(req.Models, tasks, req.Level, req.MaxCostUSD, nil)
 	if err != nil {
 		apiError(w, 500, "Benchmark failed: "+err.Error())
 		return
 	}
 
-	benchmarkRunsMu.Lock()
-	benchmarkRuns[runID] = results
-	benchmarkRunsMu.Unlock()
+	storeRun(runID, results)
 
 	if req.TargetScore <= 0 {
 		req.TargetScore = 80
 	}
 
 	type modelEval struct {
-		ModelID  string  `json:"model_id"`
-		Score    float64 `json:"score"`
-		CostUSD  float64 `json:"cost_usd"`
-		Passed   bool    `json:"passed"`
+		ModelID string  `json:"model_id"`
+		Score   float64 `json:"score"`
+		CostUSD float64 `json:"cost_usd"`
+		Passed  bool    `json:"passed"`
 	}
 
 	var evals []modelEval

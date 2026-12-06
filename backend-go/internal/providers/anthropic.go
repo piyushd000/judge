@@ -121,7 +121,7 @@ func (a *AnthropicAdapter) StreamChat(ctx context.Context, p ChatParams, fn func
 		payload["system"] = systemPrompt
 	}
 
-	client := newHTTPClient(120 * time.Second)
+	client := newStreamHTTPClient()
 	err := streamSSE(ctx, client, url, headers, payload, func(line string) error {
 		var parsed struct {
 			Type string `json:"type"`

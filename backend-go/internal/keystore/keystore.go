@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -98,6 +99,10 @@ func pbkdf2Key(password, salt []byte, iter, keyLen int) []byte {
 	return dk[:keyLen]
 }
 
+// fernetMinLen is the smallest valid token: version(1) + timestamp(8) +
+// IV(16) + one AES block(16) + HMAC(32).
+const fernetMinLen = 1 + 8 + 16 + 16 + 32
+
 // fernetDecrypt decrypts a Fernet token produced by the Python cryptography lib.
 func fernetDecrypt(key []byte, token []byte) ([]byte, error) {
 	raw := make([]byte, base64.URLEncoding.DecodedLen(len(token)))
@@ -106,8 +111,10 @@ func fernetDecrypt(key []byte, token []byte) ([]byte, error) {
 		return nil, err
 	}
 	raw = raw[:n]
-	if len(raw) < 33 || raw[0] != 0x80 {
-		return nil, os.ErrInvalid
+	// Never slice before validating the full minimum token length: a corrupt
+	// keystore must return an error, never panic the process.
+	if len(raw) < fernetMinLen || raw[0] != 0x80 {
+		return nil, fmt.Errorf("invalid keystore token: %d bytes", len(raw))
 	}
 	body := raw[:len(raw)-32]
 	macSum := raw[len(raw)-32:]
@@ -134,6 +141,12 @@ func fernetDecrypt(key []byte, token []byte) ([]byte, error) {
 	pad := int(plain[len(plain)-1])
 	if pad == 0 || pad > 16 || pad > len(plain) {
 		return nil, os.ErrInvalid
+	}
+	// Verify every padding byte, not just the last one.
+	for _, b := range plain[len(plain)-pad:] {
+		if int(b) != pad {
+			return nil, os.ErrInvalid
+		}
 	}
 	return plain[:len(plain)-pad], nil
 }
@@ -177,34 +190,74 @@ func fernetEncrypt(key []byte, plaintext []byte) ([]byte, error) {
 	return out, nil
 }
 
-func (s *KeyStore) load() map[string]entry {
+// load reads and decrypts the store. A missing file is not an error; a
+// corrupt/undecryptable file IS an error so callers never silently overwrite
+// (and thereby destroy) existing credentials.
+func (s *KeyStore) load() (map[string]entry, error) {
 	data := map[string]entry{}
 	b, err := os.ReadFile(s.path)
 	if err != nil {
-		return data
+		if os.IsNotExist(err) {
+			return data, nil
+		}
+		return nil, err
+	}
+	if len(b) == 0 {
+		return data, nil
 	}
 	decrypted, err := fernetDecrypt(s.key, b)
 	if err != nil {
-		return data
+		return nil, fmt.Errorf("keystore decrypt failed (refusing to overwrite): %w", err)
 	}
-	_ = json.Unmarshal(decrypted, &data)
-	return data
+	if err := json.Unmarshal(decrypted, &data); err != nil {
+		return nil, fmt.Errorf("keystore parse failed (refusing to overwrite): %w", err)
+	}
+	return data, nil
 }
 
-func (s *KeyStore) save(data map[string]entry) {
-	serialized, _ := json.Marshal(data)
+// save writes the store atomically (temp file + rename) and reports failures.
+func (s *KeyStore) save(data map[string]entry) error {
+	serialized, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
 	encrypted, err := fernetEncrypt(s.key, serialized)
 	if err != nil {
-		return
+		return err
 	}
-	_ = os.MkdirAll(filepath.Dir(s.path), 0o755)
-	_ = os.WriteFile(s.path, encrypted, 0o600)
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".keystore-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(encrypted); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, s.path)
 }
 
-func (s *KeyStore) SetKey(providerID, apiKey string, baseURL *string, temperature *float64, maxTokens *int, organizationID *string) {
+func (s *KeyStore) SetKey(providerID, apiKey string, baseURL *string, temperature *float64, maxTokens *int, organizationID *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data := s.load()
+	data, err := s.load()
+	if err != nil {
+		return err
+	}
 	e := data[providerID]
 	e.APIKey = apiKey
 	e.BaseURL = baseURL
@@ -212,15 +265,17 @@ func (s *KeyStore) SetKey(providerID, apiKey string, baseURL *string, temperatur
 	e.MaxTokens = maxTokens
 	e.OrganizationID = organizationID
 	data[providerID] = e
-	s.save(data)
+	return s.save(data)
 }
 
 func (s *KeyStore) GetKey(providerID string) *string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e, ok := s.load()[providerID]; ok && e.APIKey != "" {
-		v := e.APIKey
-		return &v
+	if data, err := s.load(); err == nil {
+		if e, ok := data[providerID]; ok && e.APIKey != "" {
+			v := e.APIKey
+			return &v
+		}
 	}
 	envMap := map[string]string{
 		"openai":     "OPENAI_API_KEY",
@@ -239,21 +294,53 @@ func (s *KeyStore) GetKey(providerID string) *string {
 func (s *KeyStore) GetBaseURL(providerID string) *string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e, ok := s.load()[providerID]; ok {
-		return e.BaseURL
+	if data, err := s.load(); err == nil {
+		if e, ok := data[providerID]; ok {
+			return e.BaseURL
+		}
 	}
 	return nil
 }
 
-func (s *KeyStore) RemoveKey(providerID string) {
+// GetEntry returns the stored settings for a provider (api_key included).
+func (s *KeyStore) GetEntry(providerID string) (entry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data := s.load()
-	delete(data, providerID)
-	s.save(data)
+	data, err := s.load()
+	if err != nil {
+		return entry{}, false
+	}
+	e, ok := data[providerID]
+	return e, ok
 }
 
-func (s *KeyStore) ListConfigured() map[string]entry {
+// ResolvedSettings returns the configured temperature/max_tokens for a
+// provider, falling back to 0.7 and 0.
+func (s *KeyStore) ResolvedSettings(providerID string) (temperature float64, maxTokens int) {
+	temperature = 0.7
+	if e, ok := s.GetEntry(providerID); ok {
+		if e.Temperature != nil {
+			temperature = *e.Temperature
+		}
+		if e.MaxTokens != nil {
+			maxTokens = *e.MaxTokens
+		}
+	}
+	return
+}
+
+func (s *KeyStore) RemoveKey(providerID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.load()
+	if err != nil {
+		return err
+	}
+	delete(data, providerID)
+	return s.save(data)
+}
+
+func (s *KeyStore) ListConfigured() (map[string]entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.load()

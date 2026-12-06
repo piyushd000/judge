@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"judge/internal/config"
 )
 
 // LocalModel represents a model downloaded from Hugging Face or a direct URL.
@@ -63,11 +65,24 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 			name = "local-model.gguf"
 		}
 	}
+	// Sanitize the file name: the download must never escape the models dir.
+	name = filepath.Base(name)
+	if name == "" || name == "." || name == string(os.PathSeparator) {
+		apiError(w, 400, "Invalid model file name")
+		return
+	}
 
 	id := newUUID()
-	modelsDir := filepath.Join("data", "models")
-	_ = os.MkdirAll(modelsDir, 0o755)
+	modelsDir := filepath.Join(config.DataDir, "models")
+	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
+		apiError(w, 500, "Failed to create models directory")
+		return
+	}
 	destPath := filepath.Join(modelsDir, name)
+	if !strings.HasPrefix(destPath, modelsDir+string(os.PathSeparator)) {
+		apiError(w, 400, "Invalid model file name")
+		return
+	}
 
 	m := &LocalModel{
 		ID:     id,
@@ -161,7 +176,12 @@ func DeleteLocalModel(w http.ResponseWriter, r *http.Request) {
 	localModelsMu.Lock()
 	m, ok := localModels[id]
 	if ok {
-		_ = os.Remove(m.Path)
+		modelsDir := filepath.Join(config.DataDir, "models")
+		// Only delete paths that live inside the models directory.
+		clean := filepath.Clean(m.Path)
+		if strings.HasPrefix(clean, modelsDir+string(os.PathSeparator)) {
+			_ = os.Remove(clean)
+		}
 		delete(localModels, id)
 	}
 	localModelsMu.Unlock()
@@ -185,10 +205,12 @@ func StartLocalModel(w http.ResponseWriter, r *http.Request) {
 	if llamaCmd != nil && llamaCmd.Process != nil {
 		_ = llamaCmd.Process.Kill()
 		llamaCmd = nil
+		localModelsMu.Lock()
 		if prev, exists := localModels[runningID]; exists {
 			prev.Status = "ready"
 			prev.Endpoint = ""
 		}
+		localModelsMu.Unlock()
 	}
 
 	bin, err := exec.LookPath("llama-server")

@@ -29,16 +29,18 @@ func Init() error {
 	d := &Database{path: config.DBPath}
 	// busy_timeout serializes writers; multiple connections avoid the
 	// single-conn deadlock when nested queries iterate session rows.
-	conn, err := sql.Open("sqlite", d.path+"?_pragma=busy_timeout(5000)")
+	conn, err := sql.Open("sqlite", d.path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 	if err != nil {
 		return err
 	}
 	conn.SetMaxOpenConns(8)
 	schema, err := schemaFS.ReadFile("schema.sql")
 	if err != nil {
+		conn.Close()
 		return err
 	}
 	if _, err := conn.Exec(string(schema)); err != nil {
+		conn.Close()
 		return err
 	}
 	d.conn = conn
@@ -56,6 +58,11 @@ func (d *Database) Close() error {
 // Query exposes sql.DB.Query for custom queries.
 func (d *Database) Query(query string, args ...interface{}) (*sql.Rows, error) {
 	return d.conn.Query(query, args...)
+}
+
+// QueryRow exposes sql.DB.QueryRow for single-row lookups.
+func (d *Database) QueryRow(query string, args ...interface{}) *sql.Row {
+	return d.conn.QueryRow(query, args...)
 }
 
 // Exec exposes sql.DB.Exec for custom statements.

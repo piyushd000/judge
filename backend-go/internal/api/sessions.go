@@ -33,7 +33,7 @@ func CreateSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := newUUID()
 	title := req.Prompt
 	if len(req.Prompt) > 40 {
-		title = req.Prompt[:40] + "..."
+		title = utf8Truncate(req.Prompt, 40) + "..."
 	}
 	if req.Title != nil && *req.Title != "" {
 		title = *req.Title
@@ -54,14 +54,17 @@ func CreateSession(w http.ResponseWriter, r *http.Request) {
 			baseURL = *b
 		}
 
-		temperature := target.Temperature
-		if temperature == 0 {
-			temperature = 0.7
+		reqTemp := 0.0
+		if target.Temperature != 0 {
+			reqTemp = target.Temperature
 		}
-		maxTokens := 0
+		reqMax := 0
 		if target.MaxTokens != nil {
-			maxTokens = *target.MaxTokens
+			reqMax = *target.MaxTokens
 		}
+		// Prefer explicit request values, then the saved provider settings,
+		// then the 0.7 default — never silently ignore configured values.
+		temperature, maxTokens := providerConfig(target.ProviderID, reqTemp, reqMax)
 
 		runners = append(runners, execution.NewRunner(execution.RunnerSpec{
 			SessionID:      sessionID,
@@ -135,8 +138,22 @@ func StreamSessionEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
 
-	ch := execution.Orch.Subscribe(sessionID)
+	ch, replay := execution.Orch.Subscribe(sessionID)
 	defer execution.Orch.Unsubscribe(sessionID, ch)
+
+	// Replay events emitted before this client subscribed. Without this, fast
+	// executions can finish before the browser opens EventSource and their
+	// columns would stay "pending" forever.
+	for _, ev := range replay {
+		line, err := ev.ToSSE()
+		if err != nil {
+			continue
+		}
+		if _, werr := w.Write([]byte(line)); werr != nil {
+			return
+		}
+	}
+	flusher.Flush()
 
 	ctx := r.Context()
 	heartbeat := time.NewTicker(1 * time.Second)

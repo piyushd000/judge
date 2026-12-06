@@ -66,6 +66,10 @@ type Progress struct {
 // ProgressCallback receives progress updates as the run advances.
 type ProgressCallback func(Progress)
 
+// perTaskTimeout bounds a single model/task call so one stalled provider can
+// never hang the whole benchmark or the HTTP handler.
+const perTaskTimeout = 5 * time.Minute
+
 type modelStats struct {
 	providerID        string
 	modelID           string
@@ -88,8 +92,14 @@ func NewRunner(runID string) *Runner { return &Runner{RunID: runID} }
 
 // ExecuteBenchmark runs all tasks for the level across all models in parallel.
 func (r *Runner) ExecuteBenchmark(targets []models.ModelTarget, level string, progress ProgressCallback) (*RunResult, error) {
+	return r.ExecuteBenchmarkTasks(targets, GetTasksForLevel(level), level, 0, progress)
+}
+
+// ExecuteBenchmarkTasks runs an explicit task list (used for built-in levels
+// and for user-defined custom suites). maxCostUSD > 0 stops the run early
+// when the accumulated cost reaches the cap (remaining tasks are skipped).
+func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Task, level string, maxCostUSD float64, progress ProgressCallback) (*RunResult, error) {
 	verifier := Verifier{}
-	tasks := GetTasksForLevel(level)
 	totalTasks := len(tasks)
 	start := time.Now()
 
@@ -104,8 +114,8 @@ func (r *Runner) ExecuteBenchmark(targets []models.ModelTarget, level string, pr
 			providerID:     m.ProviderID,
 			modelID:        m.ModelID,
 			displayName:    name,
-			protocolPassed: map[string]int{"humaneval": 0, "gsm8k": 0, "mmlu": 0, "ifeval": 0},
-			protocolTotal:  map[string]int{"humaneval": 0, "gsm8k": 0, "mmlu": 0, "ifeval": 0},
+			protocolPassed: map[string]int{"humaneval": 0, "gsm8k": 0, "mmlu": 0, "ifeval": 0, "custom": 0},
+			protocolTotal:  map[string]int{"humaneval": 0, "gsm8k": 0, "mmlu": 0, "ifeval": 0, "custom": 0},
 		}
 	}
 
@@ -151,6 +161,28 @@ func (r *Runner) ExecuteBenchmark(targets []models.ModelTarget, level string, pr
 			s.totalOutputTokens += res.OutputTokens
 			s.totalCost += res.Cost
 			s.taskResults = append(s.taskResults, *res)
+		}
+
+		// Enforce the cost cap during the run (not just after it): skip the
+		// remaining tasks once the accumulated cost reaches the limit.
+		if maxCostUSD > 0 {
+			spent := 0.0
+			for _, s := range stats {
+				spent += s.totalCost
+			}
+			if spent >= maxCostUSD {
+				for _, t := range tasks[taskIdx+1:] {
+					for _, m := range targets {
+						s := stats[m.ProviderID+"/"+m.ModelID]
+						s.protocolTotal[t.Protocol]++
+						s.taskResults = append(s.taskResults, TaskResult{
+							TaskID: t.ID, Title: t.Title, Protocol: t.Protocol,
+							Passed: false, Proof: "Skipped: cost cap reached",
+						})
+					}
+				}
+				break
+			}
 		}
 	}
 
@@ -228,7 +260,9 @@ func (r *Runner) runTaskOnModel(m *models.ModelTarget, task *Task, verifier Veri
 	inTokens, outTokens := 0, 0
 
 	if m.ProviderID == "mock" {
-		// Synthesize correct answers so benchmark runs demonstrate passes/proof.
+		// The mock provider is a UI demo: it synthesizes correct answers.
+		// Results are explicitly labelled SIMULATED so nobody mistakes them
+		// for real benchmark data.
 		time.Sleep(50 * time.Millisecond)
 		switch task.Protocol {
 		case "humaneval":
@@ -249,11 +283,13 @@ func (r *Runner) runTaskOnModel(m *models.ModelTarget, task *Task, verifier Veri
 			} else {
 				accumulated = "Correct constraint following."
 			}
+		case "custom":
+			accumulated = fmt.Sprintf("%v", task.ExpectedAnswer)
 		}
 		outTokens = len(strings.Fields(accumulated))
 		inTokens = 25
 	} else {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), perTaskTimeout)
 		defer cancel()
 		err := adapter.StreamChat(ctx, providers.ChatParams{
 			ModelID:     m.ModelID,
@@ -304,13 +340,23 @@ func (r *Runner) runTaskOnModel(m *models.ModelTarget, task *Task, verifier Veri
 		passed, proof = verifier.VerifyMMLU(accumulated, expected)
 	case "ifeval":
 		passed, proof = verifier.VerifyIFEval(accumulated, task.Rules)
+	case "custom":
+		expected := fmt.Sprintf("%v", task.ExpectedAnswer)
+		passed = strings.Contains(normalizeAnswer(accumulated), normalizeAnswer(expected))
+		proof = "Custom suite check (substring match on normalized answer)"
+		if !passed {
+			proof = fmt.Sprintf("Output does not contain expected answer %q", expected)
+		}
 	default:
 		passed, proof = true, "Generic check passed"
+	}
+	if m.ProviderID == "mock" {
+		proof = "SIMULATED (mock demo): " + proof
 	}
 
 	output := accumulated
 	if len(output) > 800 {
-		output = output[:800]
+		output = truncateUTF8(output, 800)
 	}
 	if outTokens == 0 {
 		outTokens = 40
@@ -321,6 +367,12 @@ func (r *Runner) runTaskOnModel(m *models.ModelTarget, task *Task, verifier Veri
 		Passed: passed, Output: output, Proof: proof,
 		DurationMs: roundN(durationMs, 2), OutputTokens: outTokens, Cost: cost,
 	}, nil
+}
+
+func normalizeAnswer(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.NewReplacer("$", "", ",", "", ".", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func toFloat(v interface{}) float64 {

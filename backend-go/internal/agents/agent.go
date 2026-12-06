@@ -102,7 +102,11 @@ func (a *AgentRunner) Run(ctx context.Context) (string, error) {
 			}
 			return nil
 		})
-		if err != nil && stepText == "" && ctx.Err() == nil {
+		// A stream error must never be swallowed once partial text arrived:
+		// report it and stop the run so a truncated answer is not persisted
+		// as "completed".
+		if err != nil && ctx.Err() == nil {
+			a.emit(events.ErrorOccurred, map[string]interface{}{"error": err.Error()})
 			return accumulated, err
 		}
 

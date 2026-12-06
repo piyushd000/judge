@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"judge/internal/config"
 )
@@ -17,6 +19,33 @@ import (
 var dangerousCommands = []string{
 	"rm -rf /", "mkfs", "dd if=/dev/zero", ":(){ :|:& };:",
 	"> /dev/sda", "chmod -R 777 /", "shutdown", "reboot",
+	"rm -rf ~", "rm -rf $HOME", "> /etc/", "chmod 777 /",
+}
+
+// bwrapPath returns the bubblewrap binary if it exists AND works on this
+// machine (unprivileged user namespaces can be disabled by the distro).
+// Empty string means fall back to a scrubbed-environment shell.
+var bwrapPath = sync.OnceValue(func() string {
+	p, err := exec.LookPath("bwrap")
+	if err != nil {
+		return ""
+	}
+	probe := exec.Command(p, "--die-with-parent", "--ro-bind", "/", "/", "true")
+	if err := probe.Run(); err != nil {
+		return ""
+	}
+	return p
+})
+
+// scrubbedEnv is the only environment an agent command may see.
+func scrubbedEnv(workspace string) []string {
+	return []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"HOME=" + workspace,
+		"LANG=C.UTF-8",
+		"LC_ALL=C.UTF-8",
+		"TMPDIR=" + workspace,
+	}
 }
 
 // Sandbox is an isolated directory structure and safe command execution
@@ -55,6 +84,8 @@ func NewSandbox(sessionID, modelID string) *Sandbox {
 func (s *Sandbox) WorkspaceDir() string { return s.workspace }
 
 // ResolveSafePath resolves path and ensures it remains confined inside workspace.
+// The check is done both lexically and component-by-component: a symlink inside
+// the workspace pointing outside would otherwise pass a plain prefix check.
 func (s *Sandbox) ResolveSafePath(rel string) (string, error) {
 	if rel == "" {
 		rel = "."
@@ -64,6 +95,22 @@ func (s *Sandbox) ResolveSafePath(rel string) (string, error) {
 	tAbs, _ := filepath.Abs(target)
 	if tAbs != wsAbs && !strings.HasPrefix(tAbs, wsAbs+string(os.PathSeparator)) {
 		return "", fmt.Errorf("Access denied: Path traversal attempted outside workspace: %s", rel)
+	}
+	if relp, err := filepath.Rel(wsAbs, tAbs); err == nil && relp != "." {
+		cur := wsAbs
+		for _, part := range strings.Split(relp, string(os.PathSeparator)) {
+			if part == "" || part == "." {
+				continue
+			}
+			cur = filepath.Join(cur, part)
+			fi, err := os.Lstat(cur)
+			if err != nil {
+				break // remaining components do not exist yet
+			}
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("Access denied: symlink component in path: %s", rel)
+			}
+		}
 	}
 	return tAbs, nil
 }
@@ -140,8 +187,10 @@ func (s *Sandbox) ListDir(rel string) []string {
 	return items
 }
 
-// ExecuteCommand runs a shell command inside the workspace with a timeout and
-// safety blacklist.
+// ExecuteCommand runs a shell command with a timeout. When bubblewrap is
+// available the command runs in a real sandbox (no network, read-only system
+// dirs, only the workspace writable); otherwise it runs with a scrubbed
+// environment and a fixed working directory.
 func (s *Sandbox) ExecuteCommand(command string, timeout time.Duration) (map[string]interface{}, error) {
 	for _, dangerous := range dangerousCommands {
 		if strings.Contains(command, dangerous) {
@@ -151,8 +200,29 @@ func (s *Sandbox) ExecuteCommand(command string, timeout time.Duration) (map[str
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	proc := exec.CommandContext(ctx, "bash", "-c", command)
+
+	var proc *exec.Cmd
+	if bwrap := bwrapPath(); bwrap != "" {
+		args := []string{
+			"--die-with-parent", "--unshare-net", "--unshare-pid",
+			"--ro-bind", "/usr", "/usr",
+			"--ro-bind", "/bin", "/bin",
+			"--ro-bind", "/lib", "/lib",
+			"--ro-bind-try", "/lib64", "/lib64",
+			"--ro-bind-try", "/etc/ssl", "/etc/ssl",
+			"--proc", "/proc",
+			"--dev", "/dev",
+			"--tmpfs", "/tmp",
+			"--bind", s.workspace, "/work",
+			"--chdir", "/work",
+			"bash", "--noprofile", "--norc", "-c", command,
+		}
+		proc = exec.CommandContext(ctx, bwrap, args...)
+	} else {
+		proc = exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", command)
+	}
 	proc.Dir = s.workspace
+	proc.Env = scrubbedEnv(s.workspace)
 	var stdout, stderr strings.Builder
 	proc.Stdout = &stdout
 	proc.Stderr = &stderr
@@ -173,7 +243,7 @@ func (s *Sandbox) ExecuteCommand(command string, timeout time.Duration) (map[str
 		logEntry = fmt.Sprintf("COMMAND: %s\nTIMED OUT after %s", command, timeout)
 	}
 	_ = os.WriteFile(
-		filepath.Join(s.logsDir, fmt.Sprintf("cmd_%d.log", time.Now().Unix())),
+		filepath.Join(s.logsDir, fmt.Sprintf("cmd_%d.log", time.Now().UnixNano())),
 		[]byte(logEntry), 0o644)
 
 	if timedOut {
@@ -195,7 +265,10 @@ func (s *Sandbox) ExecuteCommand(command string, timeout time.Duration) (map[str
 
 func truncate(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		s = s[:n]
+		for len(s) > 0 && !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
 	}
 	return s
 }

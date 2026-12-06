@@ -1,11 +1,7 @@
 package api
 
 import (
-	"bytes"
-	"context"
 	"net/http"
-	"os/exec"
-	"time"
 
 	"judge/internal/benchmarks"
 	"judge/internal/models"
@@ -52,56 +48,24 @@ func ToolRunBenchmark(w http.ResponseWriter, r *http.Request) {
 		req.Level = "quick"
 	}
 
+	tasks, err := resolveBenchmarkTasks(req.Level)
+	if err != nil {
+		apiError(w, 400, err.Error())
+		return
+	}
+
 	runID := newUUID()
-	results, err := benchmarks.NewRunner(runID).ExecuteBenchmark(req.Models, req.Level, nil)
+	results, err := benchmarks.NewRunner(runID).ExecuteBenchmarkTasks(req.Models, tasks, req.Level, 0, nil)
 	if err != nil {
 		apiError(w, 500, "Benchmark failed: "+err.Error())
 		return
 	}
 
-	benchmarkRunsMu.Lock()
-	benchmarkRuns[runID] = results
-	benchmarkRunsMu.Unlock()
+	storeRun(runID, results)
 
 	writeJSON(w, 200, map[string]interface{}{
 		"tool":    "run_benchmark",
 		"run_id":  runID,
 		"results": results,
-	})
-}
-
-// ToolRunCommand POST /api/tools/command
-func ToolRunCommand(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Command string `json:"command"`
-	}
-	if err := decodeJSON(r, &req); err != nil || req.Command == "" {
-		apiError(w, 400, "command is required")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "bash", "-c", req.Command)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	exitCode := 0
-	if err != nil {
-		exitCode = 1
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		}
-	}
-
-	writeJSON(w, 200, map[string]interface{}{
-		"tool":      "run_command",
-		"command":   req.Command,
-		"exit_code": exitCode,
-		"stdout":    stdout.String(),
-		"stderr":    stderr.String(),
 	})
 }

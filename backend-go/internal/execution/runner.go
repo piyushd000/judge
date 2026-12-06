@@ -2,12 +2,13 @@ package execution
 
 import (
 	"context"
+	"sync"
 	"time"
 
+	"judge/internal/agents"
 	"judge/internal/db"
 	"judge/internal/events"
 	"judge/internal/models"
-	"judge/internal/agents"
 	"judge/internal/providers"
 )
 
@@ -31,8 +32,9 @@ type RunnerSpec struct {
 type Runner struct {
 	spec RunnerSpec
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	statusMu sync.RWMutex
+	ctx      context.Context
+	cancel   func()
 
 	status       models.ExecutionStatus
 	accumulated  string
@@ -49,7 +51,24 @@ func NewRunner(spec RunnerSpec) *Runner {
 	return &Runner{spec: spec, ctx: ctx, cancel: cancel, status: models.StatusPending}
 }
 
-func (r *Runner) Status() string { return string(r.status) }
+// Status returns the current execution status (safe for concurrent reads).
+func (r *Runner) Status() string {
+	r.statusMu.RLock()
+	defer r.statusMu.RUnlock()
+	return string(r.status)
+}
+
+func (r *Runner) setStatus(s models.ExecutionStatus) {
+	r.statusMu.Lock()
+	r.status = s
+	r.statusMu.Unlock()
+}
+
+func (r *Runner) getStatus() models.ExecutionStatus {
+	r.statusMu.RLock()
+	defer r.statusMu.RUnlock()
+	return r.status
+}
 
 // ExecutionID returns the execution's unique id.
 func (r *Runner) ExecutionID() string { return r.spec.ExecutionID }
@@ -66,7 +85,7 @@ func (r *Runner) emit(et events.EventType, payload map[string]interface{}) {
 
 // Run executes the full lifecycle: stream from provider (or agent), then finalize in DB.
 func (r *Runner) Run() {
-	r.status = models.StatusRunning
+	r.setStatus(models.StatusRunning)
 	_ = db.DB.UpdateExecutionStart(r.spec.ExecutionID)
 	start := time.Now()
 
@@ -78,7 +97,7 @@ func (r *Runner) Run() {
 
 	adapter := providers.Get(r.spec.ProviderID)
 	if adapter == nil {
-		r.status = models.StatusFailed
+		r.setStatus(models.StatusFailed)
 		msg := "Unsupported provider: " + r.spec.ProviderID
 		r.errorMessage = &msg
 		r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
@@ -102,17 +121,22 @@ func (r *Runner) Run() {
 		r.workspacePath = &ws
 
 		out, runErr := agent.Run(r.ctx)
-		if runErr != nil && out == "" {
-			r.status = models.StatusFailed
-			msg := runErr.Error()
-			r.errorMessage = &msg
-			r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
+		if runErr != nil {
+			r.accumulated = out
+			if r.ctx.Err() != nil {
+				r.setStatus(models.StatusCancelled)
+			} else {
+				r.setStatus(models.StatusFailed)
+				msg := runErr.Error()
+				r.errorMessage = &msg
+				r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
+			}
 		} else {
 			r.accumulated = out
 			if r.ctx.Err() != nil {
-				r.status = models.StatusCancelled
+				r.setStatus(models.StatusCancelled)
 			} else {
-				r.status = models.StatusCompleted
+				r.setStatus(models.StatusCompleted)
 				r.emit(events.ExecutionCompleted, map[string]interface{}{
 					"output":    r.accumulated,
 					"workspace": r.workspacePath,
@@ -134,12 +158,12 @@ func (r *Runner) Run() {
 
 	err := adapter.StreamChat(r.ctx, params, func(chunk providers.StreamChunk) error {
 		if r.ctx.Err() != nil {
-			r.status = models.StatusCancelled
+			r.setStatus(models.StatusCancelled)
 			r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
 			return providers.ErrStop
 		}
 		if chunk.Error != "" {
-			r.status = models.StatusFailed
+			r.setStatus(models.StatusFailed)
 			msg := chunk.Error
 			r.errorMessage = &msg
 			r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
@@ -167,15 +191,21 @@ func (r *Runner) Run() {
 		return nil
 	})
 
-	if err != nil && r.status == models.StatusRunning {
-		r.status = models.StatusFailed
-		msg := err.Error()
-		r.errorMessage = &msg
-		r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
+	if err != nil && r.getStatus() == models.StatusRunning {
+		if r.ctx.Err() != nil {
+			// Cancelled before the first chunk: report cancelled, not failed.
+			r.setStatus(models.StatusCancelled)
+			r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
+		} else {
+			r.setStatus(models.StatusFailed)
+			msg := err.Error()
+			r.errorMessage = &msg
+			r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
+		}
 	}
 
-	if r.status == models.StatusRunning {
-		r.status = models.StatusCompleted
+	if r.getStatus() == models.StatusRunning {
+		r.setStatus(models.StatusCompleted)
 		r.emit(events.ExecutionCompleted, map[string]interface{}{
 			"output":        r.accumulated,
 			"input_tokens":  r.inputTokens,
@@ -205,7 +235,7 @@ func (r *Runner) finalize(start time.Time, adapter providers.Adapter) {
 	}
 	_ = db.DB.UpdateExecutionResult(
 		r.spec.ExecutionID,
-		string(r.status),
+		string(r.getStatus()),
 		r.accumulated,
 		r.inputTokens,
 		r.outputTokens,

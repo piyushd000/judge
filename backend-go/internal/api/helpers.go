@@ -8,7 +8,20 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	"unicode/utf8"
 )
+
+// utf8Truncate cuts s to at most maxBytes without splitting a multi-byte rune.
+func utf8Truncate(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := s[:maxBytes]
+	for len(cut) > 0 && !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut
+}
 
 // newUUID returns a random RFC 4122 v4 UUID string.
 func newUUID() string {

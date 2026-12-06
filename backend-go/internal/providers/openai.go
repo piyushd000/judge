@@ -115,7 +115,7 @@ func (a *OpenAIAdapter) StreamChat(ctx context.Context, p ChatParams, fn func(St
 		payload.MaxCompletionTokens = &p.MaxTokens
 	}
 
-	client := newHTTPClient(120 * time.Second)
+	client := newStreamHTTPClient()
 	err := streamSSE(ctx, client, url, headers, payload, func(line string) error {
 		if line == "[DONE]" {
 			return ErrStop

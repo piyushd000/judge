@@ -10,7 +10,11 @@ import (
 
 // ListProviders GET /api/providers
 func ListProviders(w http.ResponseWriter, r *http.Request) {
-	configured := keystore.Store.ListConfigured()
+	configured, err := keystore.Store.ListConfigured()
+	if err != nil {
+		apiError(w, 500, "Failed to read keystore: "+err.Error())
+		return
+	}
 	result := []models.ProviderStatus{}
 	for _, adapter := range providers.List() {
 		cfg, ok := configured[adapter.ID()]
@@ -64,7 +68,9 @@ func intPtr(f *float64) *int {
 	return &v
 }
 
-// SaveProviderKey POST /api/providers/key
+// SaveProviderKey POST /api/providers/key.
+// An empty api_key preserves the existing stored key (use DELETE to remove it)
+// so saving other settings can never silently erase credentials.
 func SaveProviderKey(w http.ResponseWriter, r *http.Request) {
 	var keyIn models.ProviderKeyIn
 	if err := decodeJSON(r, &keyIn); err != nil {
@@ -76,14 +82,25 @@ func SaveProviderKey(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "Unknown provider "+keyIn.ProviderID)
 		return
 	}
-	keystore.Store.SetKey(keyIn.ProviderID, keyIn.APIKey, keyIn.BaseURL, keyIn.Temperature, keyIn.MaxTokens, keyIn.OrganizationID)
+	if keyIn.APIKey == "" {
+		if existing, ok := keystore.Store.GetEntry(keyIn.ProviderID); ok {
+			keyIn.APIKey = existing.APIKey
+		}
+	}
+	if err := keystore.Store.SetKey(keyIn.ProviderID, keyIn.APIKey, keyIn.BaseURL, keyIn.Temperature, keyIn.MaxTokens, keyIn.OrganizationID); err != nil {
+		apiError(w, 500, "Failed to store provider key: "+err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]interface{}{"status": "saved", "provider_id": keyIn.ProviderID})
 }
 
 // RemoveProviderKey DELETE /api/providers/{provider_id}
 func RemoveProviderKey(w http.ResponseWriter, r *http.Request) {
 	providerID := r.PathValue("provider_id")
-	keystore.Store.RemoveKey(providerID)
+	if err := keystore.Store.RemoveKey(providerID); err != nil {
+		apiError(w, 500, "Failed to remove provider key: "+err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]interface{}{"status": "removed", "provider_id": providerID})
 }
 
@@ -135,4 +152,17 @@ func TestProviderConnection(w http.ResponseWriter, r *http.Request) {
 		"connected":   isConnected,
 		"models":      modelsList,
 	})
+}
+
+// providerConfig resolves the effective temperature/max_tokens for a request,
+// preferring explicit request values and then the saved keystore settings.
+func providerConfig(providerID string, reqTemperature float64, reqMaxTokens int) (float64, int) {
+	temperature, maxTokens := keystore.Store.ResolvedSettings(providerID)
+	if reqTemperature != 0 {
+		temperature = reqTemperature
+	}
+	if reqMaxTokens != 0 {
+		maxTokens = reqMaxTokens
+	}
+	return temperature, maxTokens
 }
