@@ -103,14 +103,13 @@ func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Ta
 	totalTasks := len(tasks)
 	start := time.Now()
 
-	stats := map[string]*modelStats{}
-	for _, m := range targets {
-		key := m.ProviderID + "/" + m.ModelID
+	stats := make([]*modelStats, len(targets))
+	for i, m := range targets {
 		name := m.ModelID
 		if m.DisplayName != nil && *m.DisplayName != "" {
 			name = *m.DisplayName
 		}
-		stats[key] = &modelStats{
+		stats[i] = &modelStats{
 			providerID:     m.ProviderID,
 			modelID:        m.ModelID,
 			displayName:    name,
@@ -148,9 +147,8 @@ func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Ta
 		}
 		wg.Wait()
 
-		for i, m := range targets {
-			key := m.ProviderID + "/" + m.ModelID
-			s := stats[key]
+		for i := range targets {
+			s := stats[i]
 			res := results[i]
 			s.protocolTotal[task.Protocol]++
 			if res.Passed {
@@ -172,8 +170,8 @@ func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Ta
 			}
 			if spent >= maxCostUSD {
 				for _, t := range tasks[taskIdx+1:] {
-					for _, m := range targets {
-						s := stats[m.ProviderID+"/"+m.ModelID]
+					for i := range targets {
+						s := stats[i]
 						s.protocolTotal[t.Protocol]++
 						s.taskResults = append(s.taskResults, TaskResult{
 							TaskID: t.ID, Title: t.Title, Protocol: t.Protocol,
@@ -189,9 +187,9 @@ func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Ta
 	totalElapsed := time.Since(start).Seconds()
 
 	rankings := []Ranking{}
-	for _, m := range targets {
-		key := m.ProviderID + "/" + m.ModelID
-		s := stats[key]
+	for i, m := range targets {
+		_ = m
+		s := stats[i]
 		overall := 0.0
 		if totalTasks > 0 {
 			overall = round1(float64(s.totalPassed) / float64(totalTasks) * 100.0)
@@ -209,7 +207,7 @@ func (r *Runner) ExecuteBenchmarkTasks(targets []models.ModelTarget, tasks []*Ta
 			}
 		}
 		rankings = append(rankings, Ranking{
-			ModelKey: key, ModelID: s.modelID, ProviderID: s.providerID,
+			ModelKey: m.ProviderID + "/" + m.ModelID, ModelID: s.modelID, ProviderID: s.providerID,
 			DisplayName: s.displayName, OverallScore: overall,
 			PassedCount: s.totalPassed, TotalCount: totalTasks,
 			DomainScores: domain, SpeedTokensPerSec: speed,
@@ -311,6 +309,11 @@ func (r *Runner) runTaskOnModel(m *models.ModelTarget, task *Task, verifier Veri
 		})
 		if err != nil && accumulated == "" {
 			return nil, err
+		}
+		if err != nil {
+			// A stream error after partial text must not be graded as a
+			// completed answer.
+			return nil, fmt.Errorf("stream error after partial output: %w", err)
 		}
 	}
 

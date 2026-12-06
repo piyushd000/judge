@@ -259,11 +259,23 @@ func (s *KeyStore) SetKey(providerID, apiKey string, baseURL *string, temperatur
 		return err
 	}
 	e := data[providerID]
-	e.APIKey = apiKey
-	e.BaseURL = baseURL
-	e.Temperature = temperature
-	e.MaxTokens = maxTokens
-	e.OrganizationID = organizationID
+	// Only overwrite fields that were actually provided: saving just an API
+	// key must not silently clear base_url/temperature/max_tokens/org.
+	if apiKey != "" {
+		e.APIKey = apiKey
+	}
+	if baseURL != nil {
+		e.BaseURL = baseURL
+	}
+	if temperature != nil {
+		e.Temperature = temperature
+	}
+	if maxTokens != nil {
+		e.MaxTokens = maxTokens
+	}
+	if organizationID != nil {
+		e.OrganizationID = organizationID
+	}
 	data[providerID] = e
 	return s.save(data)
 }

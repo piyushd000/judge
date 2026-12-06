@@ -241,10 +241,16 @@ func StartLocalModel(w http.ResponseWriter, r *http.Request) {
 func StopLocalModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	llamaCmdMu.Lock()
-	if llamaCmd != nil && llamaCmd.Process != nil {
-		_ = llamaCmd.Process.Kill()
-		llamaCmd = nil
+	// Only stop the server when the requested model is the running one.
+	if llamaCmd == nil || runningID != id {
+		llamaCmdMu.Unlock()
+		apiError(w, 400, "Model is not the running instance: "+id)
+		return
 	}
+	if llamaCmd.Process != nil {
+		_ = llamaCmd.Process.Kill()
+	}
+	llamaCmd = nil
 	runningID = ""
 	llamaCmdMu.Unlock()
 

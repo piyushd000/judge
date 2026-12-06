@@ -49,10 +49,17 @@ var verifierBwrap = sync.OnceValue(func() string {
 // (bubblewrap when available), scrubbed environment (no API keys) and CPU/
 // memory limits. A pass requires the sentinel printed AFTER the assertions,
 // so candidate code calling sys.exit(0) cannot fake success.
+// bypassRe flags code that is only trying to short-circuit verification
+// (reading the runner script for the sentinel, exiting before assertions).
+var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|__file__|builtins\.|importlib|inspect\.)`)
+
 func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
 	codeToTest := extractLastCodeBlock(responseText)
 	if codeToTest == "" {
 		codeToTest = responseText
+	}
+	if m := bypassRe.FindString(codeToTest); m != "" {
+		return false, "Rejected: candidate code attempts to bypass assertions (" + m + ")"
 	}
 
 	tok := make([]byte, 8)

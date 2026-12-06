@@ -125,6 +125,7 @@ func (r *Runner) Run() {
 			r.accumulated = out
 			if r.ctx.Err() != nil {
 				r.setStatus(models.StatusCancelled)
+				r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
 			} else {
 				r.setStatus(models.StatusFailed)
 				msg := runErr.Error()
@@ -135,6 +136,7 @@ func (r *Runner) Run() {
 			r.accumulated = out
 			if r.ctx.Err() != nil {
 				r.setStatus(models.StatusCancelled)
+				r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
 			} else {
 				r.setStatus(models.StatusCompleted)
 				r.emit(events.ExecutionCompleted, map[string]interface{}{
@@ -191,17 +193,19 @@ func (r *Runner) Run() {
 		return nil
 	})
 
+	// Cancellation may surface as a nil error from adapters (they normalise
+	// context.Canceled), so check the context itself first and emit the
+	// terminal event the UI needs to clear the column.
+	if r.ctx.Err() != nil && r.getStatus() == models.StatusRunning {
+		r.setStatus(models.StatusCancelled)
+		r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
+	}
+
 	if err != nil && r.getStatus() == models.StatusRunning {
-		if r.ctx.Err() != nil {
-			// Cancelled before the first chunk: report cancelled, not failed.
-			r.setStatus(models.StatusCancelled)
-			r.emit(events.ExecutionCancelled, map[string]interface{}{"reason": "User stopped execution"})
-		} else {
-			r.setStatus(models.StatusFailed)
-			msg := err.Error()
-			r.errorMessage = &msg
-			r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
-		}
+		r.setStatus(models.StatusFailed)
+		msg := err.Error()
+		r.errorMessage = &msg
+		r.emit(events.ErrorOccurred, map[string]interface{}{"error": msg})
 	}
 
 	if r.getStatus() == models.StatusRunning {

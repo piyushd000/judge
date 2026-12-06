@@ -195,7 +195,10 @@ func CancelSession(w http.ResponseWriter, r *http.Request) {
 func RetrySession(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("session_id")
 	executionID := r.URL.Query().Get("execution_id")
-	execution.Orch.Retry(sessionID, executionID)
+	if err := execution.Orch.Retry(sessionID, executionID); err != nil {
+		apiError(w, 409, err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]interface{}{
 		"status": "retrying", "session_id": sessionID, "execution_id": executionID,
 	})

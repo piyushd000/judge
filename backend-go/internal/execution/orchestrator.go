@@ -4,6 +4,7 @@ package execution
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -133,12 +134,21 @@ func (o *Orchestrator) Cancel(sessionID, executionID string) {
 }
 
 // Retry relaunches a single execution for a stored session, restoring the
-// saved provider credentials and generation settings.
-func (o *Orchestrator) Retry(sessionID, executionID string) {
+// saved provider credentials and generation settings. It refuses to start a
+// second runner for an execution that is already active.
+func (o *Orchestrator) Retry(sessionID, executionID string) error {
 	sess, err := db.DB.GetSession(sessionID)
 	if err != nil || sess == nil {
-		return
+		return fmt.Errorf("session not found")
 	}
+	o.mu.Lock()
+	if runners := o.active[sessionID]; runners != nil {
+		if _, busy := runners[executionID]; busy {
+			o.mu.Unlock()
+			return fmt.Errorf("execution is already running")
+		}
+	}
+	o.mu.Unlock()
 	var exec *struct {
 		ID          string
 		ProviderID  string
@@ -157,7 +167,7 @@ func (o *Orchestrator) Retry(sessionID, executionID string) {
 		}
 	}
 	if exec == nil {
-		return
+		return fmt.Errorf("execution not found")
 	}
 
 	apiKey := ""
@@ -193,6 +203,7 @@ func (o *Orchestrator) Retry(sessionID, executionID string) {
 	o.mu.Unlock()
 
 	go o.runAndCleanup(sessionID, r)
+	return nil
 }
 
 // ForgetSession drops the replay buffer for a deleted session.
