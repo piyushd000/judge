@@ -113,6 +113,34 @@ func TestHumanEvalPyFence(t *testing.T) {
 	}
 }
 
+// The LAST #### marker wins when a model repeats the answer.
+func TestGSM8KLastHashWins(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyGSM8K("#### 18\nWait, rechecking: #### 36", 36)
+	if !ok {
+		t.Fatalf("expected last #### (36), got: %s", proof)
+	}
+}
+
+// Bolded label + bare letter must grade.
+func TestMMLUBoldLabel(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyMMLU("**Answer:** C", "C")
+	if !ok {
+		t.Fatalf("expected C for bold label, got: %s", proof)
+	}
+}
+
+// A trailing usage snippet must not replace the solution block.
+func TestHumanEvalUsageSnippet(t *testing.T) {
+	v := Verifier{}
+	text := "```python\ndef add(a, b):\n    return a + b\n```\nUsage:\n```python\nfrom solution import add\n```"
+	ok, proof := v.VerifyHumanEval(text, "def check(candidate):\n    assert candidate(2, 3) == 5\ncheck(add)\n")
+	if !ok {
+		t.Fatalf("expected pass using the solution block, got: %s", proof)
+	}
+}
+
 // iifeval sentence_count must still work.
 func TestIFEvalSentenceCount(t *testing.T) {
 	v := Verifier{}

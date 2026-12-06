@@ -136,29 +136,32 @@ func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
 	return false, "Unit test failed: " + msg
 }
 
-// extractLastCodeBlock returns the last fenced block that looks like Python
-// code (models often show a draft and then a corrected version last).
+// extractLastCodeBlock prefers the last block containing a definition/class
+// (a solution) over trailing usage snippets ("from solution import add").
 func extractLastCodeBlock(text string) string {
 	matches := codeBlockRe.FindAllStringSubmatch(text, -1)
-	best := ""
+	lastDef, lastAny := "", ""
 	for _, m := range matches {
 		candidate := strings.TrimSpace(m[1])
 		if candidate == "" {
 			continue
 		}
-		if strings.Contains(candidate, "def ") || strings.Contains(candidate, "class ") || strings.Contains(candidate, "import ") {
-			best = candidate
+		lastAny = candidate
+		if strings.Contains(candidate, "def ") || strings.Contains(candidate, "class ") {
+			lastDef = candidate
 		}
 	}
-	if best == "" && len(matches) > 0 {
-		best = strings.TrimSpace(matches[len(matches)-1][1])
+	if lastDef != "" {
+		return lastDef
 	}
-	return best
+	return lastAny
 }
 
-// VerifyGSM8K extracts and normalizes the final numeric answer.
+// VerifyGSM8K extracts and normalizes the final numeric answer (the LAST
+// #### marker wins when a model repeats the answer).
 func (Verifier) VerifyGSM8K(responseText string, expected float64) (bool, string) {
-	if m := gsm8kHashRe.FindStringSubmatch(responseText); m != nil {
+	if ms := gsm8kHashRe.FindAllStringSubmatch(responseText, -1); len(ms) > 0 {
+		m := ms[len(ms)-1]
 		raw := strings.NewReplacer("$", "", ",", "").Replace(strings.TrimSpace(m[1]))
 		if val, err := strconv.ParseFloat(raw, 64); err == nil {
 			if abs(val-expected) < 0.05 {
@@ -199,8 +202,9 @@ func (Verifier) VerifyGSM8K(responseText string, expected float64) (bool, string
 // explicit answer wins, so restating the option list earlier does not flip
 // the grade.
 func (Verifier) VerifyMMLU(responseText, expectedLetter string) (bool, string) {
-	clean := strings.TrimSpace(responseText)
-	expected := strings.ToUpper(expectedLetter)
+	// Strip Markdown emphasis so "**Answer:** C" formats grade like plain text.
+	clean := strings.NewReplacer("**", "", "*", "", "`", "").Replace(strings.TrimSpace(responseText))
+	expected := strings.ToUpper(strings.TrimSpace(expectedLetter))
 
 	chosen := lastMMLULetter(clean)
 	if chosen == "" {
