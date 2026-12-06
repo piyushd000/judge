@@ -3,11 +3,13 @@ package api
 import (
 	"io"
 	"net/http"
+	urlpkg "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"judge/internal/config"
 )
@@ -56,6 +58,11 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "Model URL is required")
 		return
 	}
+	rawURL := strings.TrimSpace(req.URL)
+	if parsed, err := urlpkg.Parse(rawURL); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		apiError(w, 400, "Model URL must be an http(s) URL")
+		return
+	}
 
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -78,7 +85,9 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 500, "Failed to create models directory")
 		return
 	}
-	destPath := filepath.Join(modelsDir, name)
+	// Prefix with the download id: two downloads with the same file name must
+	// never truncate each other, and delete removes only its own file.
+	destPath := filepath.Join(modelsDir, id+"_"+name)
 	if !strings.HasPrefix(destPath, modelsDir+string(os.PathSeparator)) {
 		apiError(w, 400, "Invalid model file name")
 		return
@@ -97,7 +106,8 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 	localModelsMu.Unlock()
 
 	go func() {
-		resp, err := http.Get(req.URL)
+		client := &http.Client{Timeout: 30 * time.Minute}
+		resp, err := client.Get(rawURL)
 		if err != nil {
 			localModelsMu.Lock()
 			m.Status = "error"
@@ -167,7 +177,10 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 		localModelsMu.Unlock()
 	}()
 
-	writeJSON(w, 202, m)
+	localModelsMu.Lock()
+	copyM := *m
+	localModelsMu.Unlock()
+	writeJSON(w, 202, copyM)
 }
 
 // DeleteLocalModel DELETE /api/models/local/{id}

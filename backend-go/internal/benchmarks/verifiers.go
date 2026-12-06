@@ -24,7 +24,8 @@ var gsm8kHashRe = regexp.MustCompile(`####\s*([$]?\s*[-+]?[0-9,]*\.?[0-9]+)`)
 var numberRe = regexp.MustCompile(`[-+]?[0-9,]*\.?[0-9]+`)
 var wordRe = regexp.MustCompile(`\b\w+\b`)
 var digitRe = regexp.MustCompile(`\d`)
-var answerLetterRe = regexp.MustCompile(`(?i)(?:answer|option|choice)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
+var answerLetterRe = regexp.MustCompile(`(?i)(?:option|choice)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
+var explicitAnswerRe = regexp.MustCompile(`(?i)answer\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
 var boldLetterRe = regexp.MustCompile(`\*\*([A-D])\*\*`)
 var parenLetterRe = regexp.MustCompile(`\b([A-D])\)`)
 var loneLetterRe = regexp.MustCompile(`(?m)^\s*([A-D])\s*$`)
@@ -51,7 +52,7 @@ var verifierBwrap = sync.OnceValue(func() string {
 // so candidate code calling sys.exit(0) cannot fake success.
 // bypassRe flags code that is only trying to short-circuit verification
 // (reading the runner script for the sentinel, exiting before assertions).
-var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|__file__|builtins\.|importlib|inspect\.)`)
+var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|sys\.argv|__file__|open\s*\(|exec\s*\(|eval\s*\(|builtins\.|importlib|inspect\.)`)
 
 func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
 	codeToTest := extractLastCodeBlock(responseText)
@@ -224,7 +225,9 @@ func lastMMLULetter(text string) string {
 		}
 		return found
 	}
-	for _, re := range []*regexp.Regexp{answerLetterRe, boldLetterRe, parenLetterRe, loneLetterRe} {
+	// Explicit "answer ... X" statements win first so a distractor mentioned
+	// after the answer ("answer is C. Option A is incorrect") cannot flip it.
+	for _, re := range []*regexp.Regexp{explicitAnswerRe, boldLetterRe, loneLetterRe, answerLetterRe} {
 		if v := pick(re, 1, true); v != "" {
 			return strings.ToUpper(v)
 		}
@@ -280,8 +283,7 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 		var parsed map[string]interface{}
 		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 			return false, fmt.Sprintf("Constraint violated: Output is not raw JSON (%v)", err)
-		}
-		// required_keys may be []string (built in code) or []interface{}
+		}	// required_keys may be []string (built in code) or []interface{}
 		// (decoded from JSON); support both so the constraint actually runs.
 		switch keys := rules["required_keys"].(type) {
 		case []string:

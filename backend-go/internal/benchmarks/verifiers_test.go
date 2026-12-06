@@ -50,6 +50,19 @@ func TestIFEvalRequiredKeys(t *testing.T) {
 	}
 }
 
+// A distractor mentioned after the answer must not flip the grade.
+func TestMMLUDistractorAfterAnswer(t *testing.T) {
+	v := Verifier{}
+	text := "The correct answer is C. Option A is incorrect because the values differ."
+	ok, proof := v.VerifyMMLU(text, "C")
+	if !ok {
+		t.Fatalf("expected C, got: %s", proof)
+	}
+	if ok, _ := v.VerifyMMLU(text, "A"); ok {
+		t.Fatalf("A must fail when the final answer is C")
+	}
+}
+
 // iifeval sentence_count must still work.
 func TestIFEvalSentenceCount(t *testing.T) {
 	v := Verifier{}

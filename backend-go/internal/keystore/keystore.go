@@ -42,9 +42,14 @@ var Store *KeyStore
 func Init() error {
 	saltFile := filepath.Join(config.DataDir, ".key_salt")
 	var salt []byte
-	if b, err := os.ReadFile(saltFile); err == nil && len(b) == 16 {
-		salt = b
-	} else {
+	if existing, err := os.ReadFile(saltFile); err == nil {
+		if len(existing) != 16 {
+			// Never silently regenerate a corrupt salt: that would make the
+			// existing keystore permanently undecryptable.
+			return fmt.Errorf("keystore salt file %s is corrupt (%d bytes); refusing to overwrite", saltFile, len(existing))
+		}
+		salt = existing
+	} else if os.IsNotExist(err) {
 		salt = make([]byte, 16)
 		if _, err := rand.Read(salt); err != nil {
 			return err
@@ -52,6 +57,8 @@ func Init() error {
 		if err := os.WriteFile(saltFile, salt, 0o600); err != nil {
 			return err
 		}
+	} else {
+		return err
 	}
 
 	seed := os.Getenv("JUDGE_SECRET_SEED")

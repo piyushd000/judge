@@ -79,9 +79,29 @@ func (o *Orchestrator) Broadcast(ev events.ExecutionEvent) {
 	for _, ch := range o.subs[ev.SessionID] {
 		select {
 		case ch <- ev:
-		default: // slow subscriber: drop to avoid blocking all columns
+		default:
+			// Slow subscriber: never drop terminal events. Evict the oldest
+			// queued event to make room so the UI can always clear its column.
+			if isTerminalEvent(ev.EventType) {
+				select {
+				case <-ch:
+				default:
+				}
+				select {
+				case ch <- ev:
+				default:
+				}
+			}
 		}
 	}
+}
+
+func isTerminalEvent(et events.EventType) bool {
+	switch et {
+	case events.ExecutionCompleted, events.ExecutionCancelled, events.ErrorOccurred:
+		return true
+	}
+	return false
 }
 
 // StartSession creates runners for the given specs and launches them.
@@ -198,6 +218,12 @@ func (o *Orchestrator) Retry(sessionID, executionID string) error {
 	o.mu.Lock()
 	if o.active[sessionID] == nil {
 		o.active[sessionID] = map[string]*Runner{}
+	}
+	// Re-check under the same lock that also publishes the runner: closes the
+	// check-then-act window that could start two runners for one execution.
+	if _, busy := o.active[sessionID][executionID]; busy {
+		o.mu.Unlock()
+		return fmt.Errorf("execution is already running")
 	}
 	o.active[sessionID][executionID] = r
 	o.mu.Unlock()
