@@ -24,8 +24,8 @@ var gsm8kHashRe = regexp.MustCompile(`####\s*([$]?\s*[-+]?[0-9,]*\.?[0-9]+)`)
 var numberRe = regexp.MustCompile(`[-+]?[0-9,]*\.?[0-9]+`)
 var wordRe = regexp.MustCompile(`\b\w+\b`)
 var digitRe = regexp.MustCompile(`\d`)
-var answerLetterRe = regexp.MustCompile(`(?i)(?:option|choice)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
-var explicitAnswerRe = regexp.MustCompile(`(?i)answer\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
+var answerLetterRe = regexp.MustCompile(`(?i:(?:option|choice))\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
+var explicitAnswerRe = regexp.MustCompile(`(?i:answer)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
 var boldLetterRe = regexp.MustCompile(`\*\*([A-D])\*\*`)
 var parenLetterRe = regexp.MustCompile(`\b([A-D])\)`)
 var loneLetterRe = regexp.MustCompile(`(?m)^\s*([A-D])\s*$`)
@@ -227,7 +227,9 @@ func lastMMLULetter(text string) string {
 	}
 	// Explicit "answer ... X" statements win first so a distractor mentioned
 	// after the answer ("answer is C. Option A is incorrect") cannot flip it.
-	for _, re := range []*regexp.Regexp{explicitAnswerRe, boldLetterRe, loneLetterRe, answerLetterRe} {
+	// Option/choice mentions come before bold/lone letters so a vertical option
+	// list ("A\nB\nC\nD") cannot hijack the grade.
+	for _, re := range []*regexp.Regexp{explicitAnswerRe, answerLetterRe, boldLetterRe, loneLetterRe} {
 		if v := pick(re, 1, true); v != "" {
 			return strings.ToUpper(v)
 		}
@@ -302,7 +304,7 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 		}
 	}
 
-	words := wordRe.FindAllString(text, -1)
+	words := strings.Fields(text)
 	if raw, ok := rules["word_count_min"]; ok {
 		min := toInt(raw)
 		if len(words) < min {

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,7 +65,10 @@ func Init() error {
 	seed := os.Getenv("JUDGE_SECRET_SEED")
 	if seed == "" {
 		if b, err := os.ReadFile("/etc/machine-id"); err == nil {
-			seed = string(b)
+			// Match the legacy Python implementation, which strips the
+			// trailing newline; raw bytes produce a different PBKDF2 key and
+			// would make Python-written keystores undecryptable.
+			seed = strings.TrimSpace(string(b))
 		}
 	}
 	if seed == "" {

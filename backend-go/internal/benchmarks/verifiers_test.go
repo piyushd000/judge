@@ -1,6 +1,9 @@
 package benchmarks
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A candidate calling sys.exit(0) must never be graded as PASS.
 func TestHumanEvalRejectsExit0(t *testing.T) {
@@ -60,6 +63,34 @@ func TestMMLUDistractorAfterAnswer(t *testing.T) {
 	}
 	if ok, _ := v.VerifyMMLU(text, "A"); ok {
 		t.Fatalf("A must fail when the final answer is C")
+	}
+}
+
+// Vertical option lists must not hijack the grade.
+func TestMMLUOptionListAndAnswer(t *testing.T) {
+	v := Verifier{}
+	text := "A\nB\nC\nD\nThe answer is Option C"
+	ok, proof := v.VerifyMMLU(text, "C")
+	if !ok {
+		t.Fatalf("expected C for vertical option list, got: %s", proof)
+	}
+}
+
+// Lowercase "a" after "answer is" must not be captured as option A.
+func TestMMLULowercaseNotCaptured(t *testing.T) {
+	v := Verifier{}
+	_, proof := v.VerifyMMLU("The answer is a direct consequence of the premises", "A")
+	if !strings.Contains(proof, "Could not determine") {
+		t.Fatalf("lowercase 'a' must not match option A: %s", proof)
+	}
+}
+
+// Word counts use whitespace splitting (contractions count as one word).
+func TestIFEvalWordCountWhitespace(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyIFEval("don't stop, we're holding on", map[string]interface{}{"word_count_min": 5, "word_count_max": 5})
+	if !ok {
+		t.Fatalf("expected 5 whitespace words, got: %s", proof)
 	}
 }
 

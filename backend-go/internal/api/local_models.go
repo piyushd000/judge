@@ -106,7 +106,9 @@ func DownloadLocalModel(w http.ResponseWriter, r *http.Request) {
 	localModelsMu.Unlock()
 
 	go func() {
-		client := &http.Client{Timeout: 30 * time.Minute}
+		// No total download timeout (multi-GB models on slow links); fail fast
+		// only when the server stops responding to the request itself.
+		client := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 60 * time.Second}}
 		resp, err := client.Get(rawURL)
 		if err != nil {
 			localModelsMu.Lock()
@@ -188,6 +190,11 @@ func DeleteLocalModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	localModelsMu.Lock()
 	m, ok := localModels[id]
+	if ok && m.Status == "downloading" {
+		localModelsMu.Unlock()
+		apiError(w, 409, "Model is still downloading")
+		return
+	}
 	if ok {
 		modelsDir := filepath.Join(config.DataDir, "models")
 		// Only delete paths that live inside the models directory.
@@ -209,6 +216,10 @@ func StartLocalModel(w http.ResponseWriter, r *http.Request) {
 	localModelsMu.RUnlock()
 	if !ok {
 		apiError(w, 404, "Local model not found")
+		return
+	}
+	if m.Status != "ready" {
+		apiError(w, 400, "Model is not ready (status: "+m.Status+")")
 		return
 	}
 
