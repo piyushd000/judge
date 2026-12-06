@@ -159,6 +159,16 @@ func TestHumanEvalRejectsRaiseSystemExit(t *testing.T) {
 	}
 }
 
+// os.popen-based sentinel leaks are rejected by the static filter.
+func TestHumanEvalRejectsPopen(t *testing.T) {
+	v := Verifier{}
+	ok, _ := v.VerifyHumanEval("```python\nimport os\nos.popen('cat solution_test.py').read()\n```",
+		"def check(candidate):\n    assert False\n")
+	if ok {
+		t.Fatalf("os.popen bypass must not pass")
+	}
+}
+
 // iifeval sentence_count must still work.
 func TestIFEvalSentenceCount(t *testing.T) {
 	v := Verifier{}

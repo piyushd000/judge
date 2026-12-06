@@ -54,7 +54,7 @@ var verifierBwrap = sync.OnceValue(func() string {
 // or opening files/network). This is defense-in-depth: bubblewrap containment
 // is the real boundary; a determined adversarial model can still attempt
 // same-process tricks, so benchmark runs are not a security boundary.
-var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|sys\.argv|__file__|open\s*\(|exec\s*\(|eval\s*\(|builtins\.|importlib|inspect\.|io\.FileIO|pathlib|fileinput|pkgutil|subprocess|socket\.)`)
+var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|SystemExit|sys\.argv|__file__|open\s*\(|exec\s*\(|eval\s*\(|builtins\.|importlib|inspect\.|io\.FileIO|pathlib|fileinput|pkgutil|subprocess|socket\.|os\.popen|os\.system|os\.spawn|os\.exec)`)
 var explicitAnswerRe = regexp.MustCompile(`(?i:answer)\b[^.\n]{0,40}\b([A-D])\b`)
 
 func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
@@ -266,7 +266,11 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 
 	if prefix, ok := rules["line_prefix"]; ok {
 		p := fmt.Sprintf("%v", prefix)
-		for i, line := range nonEmptyLines(text) {
+		lines := nonEmptyLines(text)
+		if len(lines) == 0 {
+			return false, "Constraint violated: response is empty"
+		}
+		for i, line := range lines {
 			if !strings.HasPrefix(line, p) {
 				return false, fmt.Sprintf("Constraint violated on line %d: Missing prefix '%s'", i+1, p)
 			}
