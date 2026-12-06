@@ -141,6 +141,24 @@ func TestHumanEvalUsageSnippet(t *testing.T) {
 	}
 }
 
+// "The answer is not A, but C." must grade C.
+func TestMMLUAnswerWithNegation(t *testing.T) {
+	v := Verifier{}
+	ok, proof := v.VerifyMMLU("The answer is not A, but C.", "C")
+	if !ok {
+		t.Fatalf("expected C with negated distractor, got: %s", proof)
+	}
+}
+
+// raise SystemExit(0) is rejected by the static filter.
+func TestHumanEvalRejectsRaiseSystemExit(t *testing.T) {
+	v := Verifier{}
+	ok, _ := v.VerifyHumanEval("```python\nraise SystemExit(0)\n```", "def check(candidate):\n    assert False\n")
+	if ok {
+		t.Fatalf("raise SystemExit(0) must not pass")
+	}
+}
+
 // iifeval sentence_count must still work.
 func TestIFEvalSentenceCount(t *testing.T) {
 	v := Verifier{}

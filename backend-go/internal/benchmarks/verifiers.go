@@ -25,7 +25,6 @@ var numberRe = regexp.MustCompile(`[-+]?[0-9,]*\.?[0-9]+`)
 var wordRe = regexp.MustCompile(`\b\w+\b`)
 var digitRe = regexp.MustCompile(`\d`)
 var answerLetterRe = regexp.MustCompile(`(?i:(?:option|choice))\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
-var explicitAnswerRe = regexp.MustCompile(`(?i:answer)\s*(?:is)?\s*[:*)]?\s*([A-D])\b`)
 var boldLetterRe = regexp.MustCompile(`\*\*([A-D])\*\*`)
 var parenLetterRe = regexp.MustCompile(`\b([A-D])\)`)
 var loneLetterRe = regexp.MustCompile(`(?m)^\s*([A-D])\s*$`)
@@ -51,8 +50,12 @@ var verifierBwrap = sync.OnceValue(func() string {
 // memory limits. A pass requires the sentinel printed AFTER the assertions,
 // so candidate code calling sys.exit(0) cannot fake success.
 // bypassRe flags code that is only trying to short-circuit verification
-// (reading the runner script for the sentinel, exiting before assertions).
-var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|sys\.argv|__file__|open\s*\(|exec\s*\(|eval\s*\(|builtins\.|importlib|inspect\.)`)
+// (reading the runner script for the sentinel, exiting before assertions,
+// or opening files/network). This is defense-in-depth: bubblewrap containment
+// is the real boundary; a determined adversarial model can still attempt
+// same-process tricks, so benchmark runs are not a security boundary.
+var bypassRe = regexp.MustCompile(`\b(os\._exit|sys\.exit|sys\.argv|__file__|open\s*\(|exec\s*\(|eval\s*\(|builtins\.|importlib|inspect\.|io\.FileIO|pathlib|fileinput|pkgutil|subprocess|socket\.)`)
+var explicitAnswerRe = regexp.MustCompile(`(?i:answer)\b[^.\n]{0,40}\b([A-D])\b`)
 
 func (Verifier) VerifyHumanEval(responseText, testCode string) (bool, string) {
 	codeToTest := extractLastCodeBlock(responseText)
@@ -290,7 +293,7 @@ func (Verifier) VerifyIFEval(responseText string, rules map[string]interface{}) 
 		var parsed map[string]interface{}
 		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 			return false, fmt.Sprintf("Constraint violated: Output is not raw JSON (%v)", err)
-		}	// required_keys may be []string (built in code) or []interface{}
+		} // required_keys may be []string (built in code) or []interface{}
 		// (decoded from JSON); support both so the constraint actually runs.
 		switch keys := rules["required_keys"].(type) {
 		case []string:
